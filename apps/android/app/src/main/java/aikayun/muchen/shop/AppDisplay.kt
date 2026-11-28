@@ -88,6 +88,18 @@ class AppDisplay(private val view: WebView, private val origin: String, private 
         if (!desktop || !fitPending) { complete();return }
         fitPending = false
         val expected = generation
+        // The pixel-based override is only for the first presentation. Keeping
+        // it pins later viewport-metadata updates back to the overview scale,
+        // overriding a user's pinch zoom even during same-document navigation.
+        view.setInitialScale(0)
+        view.postVisualStateCallback(expected.toLong(),object: WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if(closed || expected!=generation || !desktop || !isCurrent()) return
+                fitOverview(expected,isCurrent,complete)
+            }
+        })
+    }
+    private fun fitOverview(expected: Int, isCurrent: () -> Boolean, complete: () -> Unit) {
         view.evaluateJavascript("window.visualViewport?.width || innerWidth") { result ->
             if (closed || expected != generation || !desktop || !isCurrent()) return@evaluateJavascript
             val width = result.toFloatOrNull() ?: run { complete();return@evaluateJavascript }

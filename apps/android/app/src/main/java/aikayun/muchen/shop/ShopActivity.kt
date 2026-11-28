@@ -409,10 +409,11 @@ open class ShopActivity : ComponentActivity() {
 
         showGate("正在打开商城…", false)
         scheduleTimeout(token, url)
-        afterViewportLayout(browser,appearance.desktop) {
+        val load = {
             display?.prepareInitialScale();display?.update()
             DebugTimeline.mark("loadUrl");browser.loadUrl(url)
         }
+        if(appearance.desktop || appearance.external) afterViewportLayout(browser,appearance.desktop,load) else load()
     }
 
     private fun finishIfReady(view: WebView, token: Long, origin: String) {
