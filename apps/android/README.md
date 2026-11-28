@@ -1,6 +1,6 @@
 # MyShop Android · 第三阶段 P4/P5
 
-正式包 `aikayun.muchen.shop`，艾卡云 `1.0.1 (6)`。最低 **Android 12 / API 31**（第一阶段是 API 26）；targetSdk 保持 36，compileSdk 37。
+正式包 `aikayun.muchen.shop`，艾卡云 `1.0.1 (7)`。最低 **Android 12 / API 31**（第一阶段是 API 26）；targetSdk 保持 36，compileSdk 37。
 
 保留 P2/P3/P6/P7 顶栏、玻璃、品牌、键盘和电脑模式。本轮接入 P4 原生文字选择及图片保存/分享，P5 系统单/多文件选择、普通 HTTPS 下载、卡密和私有附件交接。支付、定位、相机、录音和更新中心继续延期。
 
@@ -10,7 +10,7 @@
 
 选择器操作 ID 独立于授权 requestId，绑定 WebView、origin、viewId 和 documentId。正常后台往返保留回调和结果，Allowed 后恢复；换文档、明确撤权和销毁只结算一次取消。授权失败沿用原重试入口，不绕过授权。
 
-`WebFileActions` 后台读写原文件；栅格图片以 IS_PENDING 事务保存到 `Pictures/艾卡云`，SVG/其他文件保存到 `Download/艾卡云`，失败删除未完成条目。分享用 `${applicationId}.files` 的 FileProvider，只暴露 `cache/shared/`，只读临时授权；缓存上限 128 MiB，保留新分享，24 小时后回收。公开链接使用 DownloadManager；同源带 Cookie 的链接逐跳检查 HTTPS 和 origin，跨域不转发商城 Cookie。私有业务凭据仍只由网页已有请求管理。
+`WebFileActions` 后台读写原文件；栅格图片以 IS_PENDING 事务保存到 `Pictures/aikayun`，SVG/其他文件保存到 `Download/aikayun`，失败删除未完成条目。分享用 `${applicationId}.files` 的 FileProvider，只暴露 `cache/shared/`，只读临时授权；缓存上限 128 MiB，保留新分享，24 小时后回收。公开链接使用 DownloadManager；同源带 Cookie 的链接逐跳检查 HTTPS 和 origin，跨域不转发商城 Cookie。私有业务凭据仍只由网页已有请求管理。
 
 `WebFileBridge` 用 WebKit 1.15 的四参数 addWebMessageListener，仅向已授权的精确 HTTPS origin 顶层文档开放。每个文档有独立身份，一次一个文件；32 MiB 单文件上限、48 KiB 顺序块、写盘后回执，优先 ArrayBuffer，缺特性时分块 Base64。普通 HTTPS 下载不受 Blob 通道大小限制。网页 `lib/native-files.ts` 仅在无能力时回退浏览器；原生受理后失败/取消不会再次下载。订单仍用原 exportKeys 鉴权接口，客服/售后/供应商附件仍用原私有读取校验，不增加公开下载地址。当前顶层文档可读的 blob/data 图片支持保存分享；已 revoke 的 Blob、跨源 iframe Blob 和未适配脚本不承诺兼容。
 
@@ -52,7 +52,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 python3 apps/android/scripts/build-release.py
 ```
 
-沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-6-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
+沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-7-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
 
 ```sh
 apps/android/gradlew -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
