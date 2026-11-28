@@ -1,6 +1,6 @@
 package aikayun.muchen.shop
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.DownloadManager
 import android.content.*
 import android.net.Uri
@@ -37,6 +37,7 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
             return if (ext != null && !name.endsWith(".$ext", true) && (mime.startsWith("image/") || '.' !in name)) "$name.$ext" else name
         }
     }
+    private var imageDialog: Dialog? = null
     private val handler = Handler(Looper.getMainLooper())
     internal val worker = Executors.newSingleThreadExecutor()
     private val transfers = File(activity.cacheDir, "file-transfers").apply { mkdirs() }
@@ -52,7 +53,7 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
             if (id !in downloads) return
             manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
                 if (cursor.moveToFirst()) when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-                    DownloadManager.STATUS_SUCCESSFUL -> { downloads.remove(id); feedback("已保存到 下载/艾卡云") }
+                    DownloadManager.STATUS_SUCCESSFUL -> { downloads.remove(id); feedback("已保存到 下载/aikayun") }
                     DownloadManager.STATUS_FAILED -> { downloads.remove(id); feedback("下载失败，请重试") }
                 }
             }
@@ -82,15 +83,62 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
 
     fun imageMenu(page: FilePage, url: String, local: (String, String) -> Unit) {
         if (!allowed(page)) return
-        AlertDialog.Builder(activity).setItems(arrayOf("保存图片", "分享图片")) { _, index ->
-            if (!allowed(page)) return@setItems
-            val action = if (index == 0) "save" else "share"
+        imageDialog?.dismiss()
+        val dialog = Dialog(activity)
+        imageDialog = dialog
+        val dark = activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val textColor = android.graphics.Color.parseColor(if (dark) "#F1F3F7" else "#182033")
+        val surface = android.graphics.Color.parseColor(if (dark) "#222834" else "#FFFFFF")
+        fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
+        fun panel() = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(surface); cornerRadius = dp(24).toFloat() }
+            clipToOutline = true
+        }
+        fun row(label: String, icon: Int?, click: () -> Unit) = android.widget.TextView(activity).apply {
+            text = label; textSize = 16f; setTextColor(textColor)
+            gravity = android.view.Gravity.CENTER_VERTICAL or if (icon == null) android.view.Gravity.CENTER_HORIZONTAL else android.view.Gravity.START
+            setPadding(dp(22), 0, dp(22), 0)
+            if (icon != null) {
+                val drawable = activity.getDrawable(icon)!!.mutate().apply {
+                    setTint(android.graphics.Color.rgb(48,103,232)); setBounds(0,0,dp(23),dp(23))
+                }
+                setCompoundDrawablesRelative(drawable,null,null,null); compoundDrawablePadding = dp(16)
+            }
+            val value = android.util.TypedValue()
+            activity.theme.resolveAttribute(android.R.attr.selectableItemBackground,value,true)
+            foreground = activity.getDrawable(value.resourceId)
+            isClickable = true; setOnClickListener { dialog.dismiss(); click() }
+            layoutParams = android.widget.LinearLayout.LayoutParams(-1,dp(58))
+        }
+        val content = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val actions = panel()
+        fun select(action: String) {
+            if (!allowed(page)) return
             when (Uri.parse(url).scheme) {
                 "https" -> fetch(page, url, null, null, true, action)
                 "blob", "data" -> local(url, action)
                 else -> feedback("无法读取此图片，可在浏览器中打开")
             }
-        }.setNegativeButton("取消", null).show()
+        }
+        actions.addView(row("保存图片",android.R.drawable.ic_menu_save) { select("save") })
+        actions.addView(android.view.View(activity).apply { setBackgroundColor(if(dark) 0xFF343B48.toInt() else 0xFFEEF0F4.toInt()) },android.widget.LinearLayout.LayoutParams(-1,dp(1)).apply { marginStart=dp(22);marginEnd=dp(22) })
+        actions.addView(row("分享图片",R.drawable.ic_action_share) { select("share") })
+        content.addView(actions)
+        content.addView(panel().apply { addView(row("取消",null) {}) },android.widget.LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+        dialog.setContentView(content)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.25f)
+            setGravity(android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
+        }
+        dialog.setOnDismissListener { if(imageDialog === dialog) imageDialog=null }
+        dialog.show()
+        dialog.window?.apply {
+            setLayout(minOf(activity.resources.displayMetrics.widthPixels-dp(24),dp(420)),-2)
+            attributes = attributes.apply { y=dp(12) }
+        }
     }
 
     fun download(page: FilePage, url: String, userAgent: String?, disposition: String?, mime: String?, local: (String, String) -> Unit) {
@@ -103,7 +151,7 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
             val name = safeName(URLUtil.guessFileName(url, disposition, mime), mime ?: "application/octet-stream")
             val request = DownloadManager.Request(Uri.parse(url)).setTitle(name)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "艾卡云/${UUID.randomUUID().toString().take(8)}-$name")
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "aikayun/${UUID.randomUUID().toString().take(8)}-$name")
             if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
             if (!mime.isNullOrBlank()) request.setMimeType(mime)
             downloads.add(manager.enqueue(request)); feedback("已开始下载")
@@ -197,7 +245,7 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
                                         .apply { clipData = ClipData.newUri(activity.contentResolver, nameFor(prepared), uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     activity.startActivity(Intent.createChooser(intent, "分享图片").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                     "已打开分享面板"
-                                } else if (raster(prepared.mime)) "已保存到 相册/Pictures/艾卡云" else "已保存到 下载/艾卡云"
+                                } else if (raster(prepared.mime)) "已保存到 相册/Pictures/aikayun" else "已保存到 下载/aikayun"
                             }
                             if (!job.cancelled) outcome.onSuccess(::feedback)
                             finish(job, outcome)
@@ -237,7 +285,7 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
         val collection = if (image) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name); put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, (if (image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/艾卡云")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, (if (image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS) + "/aikayun")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = activity.contentResolver
@@ -258,6 +306,6 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
         worker.execute { job.temporary?.delete() }
         finish(job, Result.failure(IllegalStateException("操作已取消")))
     }
-    fun cancel() { jobs.toList().forEach(::cancel) }
+    fun cancel() { imageDialog?.dismiss(); jobs.toList().forEach(::cancel) }
     fun close() { cancel(); activity.unregisterReceiver(receiver); worker.shutdown() }
 }
