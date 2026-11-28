@@ -33,8 +33,13 @@ try {
   assert.ok(Math.abs(gap - 68 * 1280/406) < 1)
   assert.ok(Math.abs(await page.locator('#bottom-control').evaluate(e=>parseFloat(getComputedStyle(e).bottom)) - 16*1280/406)<0.2)
   // Next.js may replace viewport tags on client navigation. The one observer must reconcile it.
-  await page.evaluate(()=>{const meta=document.createElement('meta');meta.name='viewport';meta.content='width=device-width, initial-scale=1';document.head.append(meta)})
+  const streamedPolicy=await page.evaluate(async()=>{const meta=document.createElement('meta');meta.name='viewport';meta.content='width=device-width, initial-scale=1';document.head.append(meta);window.__frameworkViewport=meta;await new Promise(queueMicrotask);return meta.content})
+  assert.ok(streamedPolicy.includes('width=1280'),'streamed viewport must be normalized before the next frame')
   await page.waitForTimeout(100)
+  assert.equal(await page.locator('meta[name="viewport"]').count(),2)
+  assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('meta[name="viewport"]')).every(meta=>meta.content.includes('width=1280'))),true)
+  // Framework cleanup must still own and be able to remove its own live node.
+  await page.evaluate(()=>window.__frameworkViewport.parentNode.removeChild(window.__frameworkViewport))
   assert.equal(await page.locator('meta[name="viewport"]').count(),1)
   assert.equal(await page.evaluate(()=>document.documentElement.clientWidth),1280)
   await page.evaluate(()=>{window.__AIKAYUN_DISPLAY__.desktop=false;dispatchEvent(new Event('aikayun:display'))})

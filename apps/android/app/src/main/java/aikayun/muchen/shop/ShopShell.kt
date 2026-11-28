@@ -14,7 +14,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +78,7 @@ class ShellAppearance {
 }
 
 @Composable
-fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance, source: WebGlassSource, action: (Int) -> Unit) {
+fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance, source: WebGlassSource, action: (Int) -> Unit, onInputReleased: () -> Unit) {
     val dark = appearance.dark ?: isSystemInDarkTheme()
     val toolbarTransition = remember { MutableTransitionState(false) }
     var menuVisible by remember { mutableStateOf(false) }
@@ -88,9 +87,10 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
     toolbarTransition.targetState = !appearance.gate && (appearance.toolbar || expanded)
     val toolbarVisible = toolbarTransition.currentState || toolbarTransition.targetState || !toolbarTransition.isIdle
     val sampling = appearance.samplingAllowed && (toolbarVisible || expanded)
-    SideEffect { source.active(sampling, expanded) }
+    SideEffect { source.active(sampling,expanded);if(!appearance.gate && !appearance.ready) onInputReleased() }
     val toolbarHeight = ShellDimensions.toolbarDp(LocalConfiguration.current.fontScale).dp
     val density = LocalDensity.current
+    val gateScroll = rememberScrollState()
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val safe = WindowInsets.safeDrawing
     // The library clamps against the whole viewport; reserve the anchor's space too,
@@ -124,22 +124,24 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                         }
                     },
                 )
+                Box(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                    .padding(horizontal=12.dp,vertical=8.dp).fillMaxWidth().height(toolbarHeight).onGloballyPositioned {
+                        val p=it.positionInWindow()
+                        // A fixed final-position region also covers the entire entrance path.
+                        source.toolbarBounds(Rect(p.x,p.y-it.size.height,p.x+it.size.width,p.y+it.size.height))
+                    }) {
                 AnimatedVisibility(
                     visibleState = toolbarTransition,
-                    modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)).padding(horizontal = 12.dp, vertical = 8.dp),
                     enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it },
                     exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it },
                 ) {
-                    Row(Modifier.fillMaxWidth().height(toolbarHeight).onGloballyPositioned {
-                        val p = it.positionInRoot()
-                        source.toolbarBounds(Rect(p.x,p.y,p.x+it.size.width,p.y+it.size.height))
-                    }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NavigationGlass(Modifier.size(toolbarHeight), dark, onClick={}, elastic=true) {
+                    Row(Modifier.fillMaxWidth().height(toolbarHeight), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NavigationGlass(Modifier.size(toolbarHeight), dark, backdropReady=source.frame!=null, onClick={}, elastic=true) {
                             val icon = appearance.icon
                             if (icon != null) Image(icon.asImageBitmap(), "商城图标", Modifier.size(44.dp).clip(CircleShape))
                             else Image(painterResource(R.drawable.ic_shop), "商城图标", Modifier.size(44.dp).clip(CircleShape))
                         }
-                        NavigationGlass(Modifier.weight(1f).fillMaxHeight(), dark, onClick={}, elastic=true) {
+                        NavigationGlass(Modifier.weight(1f).fillMaxHeight(), dark, backdropReady=source.frame!=null, onClick={}, elastic=true) {
                             Column(Modifier.fillMaxWidth().padding(horizontal=12.dp), horizontalAlignment=Alignment.CenterHorizontally) {
                                 Text(appearance.title, fontSize=17.sp, lineHeight=20.sp, fontWeight=FontWeight.Medium, maxLines=1, overflow=TextOverflow.Ellipsis)
                                 Text(appearance.host, fontSize=12.sp, lineHeight=15.sp, color=LocalContentColor.current.copy(alpha=0.65f), maxLines=1, overflow=TextOverflow.Ellipsis)
@@ -160,9 +162,13 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                                 menuAnchorState = anchor,
                                 morphFromAnchor = false, keepAnchorVisible = true, fullScreen = false, forceBelowAnchor = true,
                                 onMenuAlphaChanged = { menuVisible = !appearance.gate && it > 0f },
-                                onMenuBoundsChanged = { source.menuBounds(it) },
+                                onMenuBoundsChanged = {
+                                    val screen=IntArray(2);val window=IntArray(2)
+                                    hostView.getLocationOnScreen(screen);hostView.getLocationInWindow(window)
+                                    source.menuBounds(it.translate(Offset((window[0]-screen[0]).toFloat(),(window[1]-screen[1]).toFloat())))
+                                },
                                 anchor = { open ->
-                                    NavigationGlass(Modifier.size(toolbarHeight).glasmioMenuAnchor(anchor).semantics { contentDescription = "更多操作" }, dark, onClick=open) {
+                                    NavigationGlass(Modifier.size(toolbarHeight).glasmioMenuAnchor(anchor).semantics { contentDescription = "更多操作" }, dark, backdropReady=source.frame!=null, onClick=open) {
                                         val color = LocalContentColor.current
                                         Canvas(Modifier.size(24.dp)) { for (i in 1..3) drawCircle(color, radius=1.6.dp.toPx(), center=Offset(size.width*i/4,size.height/2)) }
                                     }
@@ -180,35 +186,41 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                         }
                     }
                 }
-                AnimatedVisibility(appearance.gate, enter = fadeIn(tween(120)), exit = fadeOut(tween(if (appearance.returning) 120 else 360)) + scaleOut(tween(if (appearance.returning) 120 else 360), targetScale = 0.94f)) {
-                    Box(Modifier.fillMaxSize().background(Brush.linearGradient(if (dark) listOf(Color(0xFF101622), Color(0xFF1B2435), Color(0xFF161B28)) else listOf(Color(0xFFEFF5FF), Color(0xFFF8F9FD), Color(0xFFE8ECFA)))))
+                }
+                AnimatedVisibility(appearance.gate, enter = fadeIn(tween(100)),
+                    exit = if(appearance.bound) fadeOut(tween(100)) else fadeOut(tween(120)) + scaleOut(tween(120),targetScale=0.94f)) {
+                    DisposableEffect(Unit) { onDispose { DebugTimeline.mark("gate-detached") } }
+                    Box(Modifier.fillMaxSize().background(if(dark) Color(0xFF101622) else Color(0xFFF4F7FC))
+                        .then(if(appearance.gate) Modifier.clickable(interactionSource=null,indication=null) { } else Modifier))
                     Column(
-                        Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { }
+                        Modifier.fillMaxSize()
                             .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
-                            .verticalScroll(rememberScrollState()).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                            .then(if(appearance.gate) Modifier.verticalScroll(gateScroll) else Modifier).padding(24.dp),
+                        horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center,
                     ) {
-                        Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth(), shape = RoundedCornerShape(32.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), shadowElevation = 12.dp,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if(dark) 0.12f else 0.85f))) {
-                            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (!appearance.returning) {
-                                    val icon = appearance.icon
-                                    if (appearance.bound && icon != null) Image(icon.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
-                                    else Image(painterResource(R.drawable.ic_shop), null, Modifier.size(56.dp))
+                        if(appearance.bound) {
+                            val icon=appearance.icon
+                            if(icon!=null) Image(icon.asImageBitmap(),null,Modifier.size(64.dp).clip(CircleShape))
+                            else Image(painterResource(R.drawable.ic_shop),null,Modifier.size(64.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text(appearance.title,fontSize=20.sp,lineHeight=25.sp,fontWeight=FontWeight.Medium,
+                                textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(20.dp))
+                            if(appearance.busy) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
+                            else AndroidView(factory={ (gate.parent as? ViewGroup)?.removeView(gate);gate },modifier=Modifier.widthIn(max=360.dp).fillMaxWidth())
+                        } else {
+                            Surface(Modifier.widthIn(max=400.dp).fillMaxWidth(),shape=RoundedCornerShape(32.dp),
+                                color=MaterialTheme.colorScheme.surface.copy(alpha=0.8f),shadowElevation=12.dp,
+                                border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=if(dark) 0.12f else 0.85f))) {
+                                Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                                    Image(painterResource(R.drawable.ic_shop),null,Modifier.size(56.dp))
                                     Spacer(Modifier.height(14.dp))
-                                    Text(if (appearance.bound) appearance.title else "艾卡云", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("艾卡云",fontSize=24.sp,fontWeight=FontWeight.SemiBold)
                                     Spacer(Modifier.height(24.dp))
-                                }
-                                if (appearance.busy) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp); Spacer(Modifier.height(12.dp)) }
-                                AndroidView(factory = {
-                                    (gate.parent as? ViewGroup)?.removeView(gate)
-                                    gate
-                                }, modifier = Modifier.fillMaxWidth())
-                                if (!appearance.bound) {
+                                    if(appearance.busy) { CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp);Spacer(Modifier.height(12.dp)) }
+                                    AndroidView(factory={ (gate.parent as? ViewGroup)?.removeView(gate);gate },modifier=Modifier.fillMaxWidth())
                                     Spacer(Modifier.height(14.dp))
-                                    Text("成功绑定后，需清除应用数据才能更换商城", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                                    Text("成功绑定后，需清除应用数据才能更换商城",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=TextAlign.Center)
                                 }
                             }
                         }
@@ -222,9 +234,9 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
 
 /** Shared material for the three independent surfaces; content opacity remains intact. */
 @Composable
-private fun NavigationGlass(modifier: Modifier, dark: Boolean, onClick: (() -> Unit)? = null, elastic: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+private fun NavigationGlass(modifier: Modifier, dark: Boolean, backdropReady: Boolean = true, onClick: (() -> Unit)? = null, elastic: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     GlassSurface(modifier, shape=CircleShape, material=NavigationGlassMaterial.RegularSmall,
-        navigationSurfaceColor=(if(dark) Color(0xFF121212) else Color(0xFFFAFAFA)).copy(alpha=0.40f),
+        navigationSurfaceColor=(if(dark) Color(0xFF121212) else Color(0xFFFAFAFA)).copy(alpha=if(backdropReady) 0.40f else 1f),
         navigationSurfaceAlphaMultiplier=1f, frostRadius=8.dp, refractionHeight=8.dp,
         refractionAmount=1.5.dp, opticalHighlightBoost=-0.25f, onClick=onClick, nativeNavigationFlex=elastic, content=content)
 }

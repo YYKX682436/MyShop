@@ -59,6 +59,7 @@ open class ShopActivity : ComponentActivity() {
     private var committed = false
     private var finished = false
     private var pageReady = false
+    private var visualPending: Long? = null
     private var deadline: Runnable? = null
     private lateinit var gate: LinearLayout
     private lateinit var input: EditText
@@ -71,6 +72,7 @@ open class ShopActivity : ComponentActivity() {
     protected open fun interceptResource(request: WebResourceRequest): WebResourceResponse? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        DebugTimeline.mark("onCreate"); if(BuildConfig.DEBUG) DebugTimeline.activity=java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
         bound = preferences.getString("origin", null)
         restoreBrand(bound)
@@ -106,7 +108,9 @@ open class ShopActivity : ComponentActivity() {
         styleInput()
         setContentView(ComposeView(this).apply {
             consumeWindowInsets = false
-            setContent { ShopShell(web, gate, appearance, glassSource, ::menuAction) }
+            setContent { ShopShell(web,gate,appearance,glassSource,::menuAction) {
+                if(this@ShopActivity.foreground && authorized && !appearance.gate && pageReady) { appearance.ready=true;DebugTimeline.mark("gate-input-released");updateSampling() }
+            } }
         })
         showGate(if (bound == null) "" else "正在验证授权…", false)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
@@ -116,6 +120,7 @@ open class ShopActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        DebugTimeline.mark("onStart")
         foreground = true
         val persisted = preferences.getString("origin", null)
         if (persisted != bound) {
@@ -132,6 +137,9 @@ open class ShopActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        DebugTimeline.mark("onStop")
+        visualPending=null
+        cancelTimeout()
         foreground = false
         homeClearPending = false; homeDocument = -1L
         invalidateRequest()
@@ -184,8 +192,11 @@ open class ShopActivity : ComponentActivity() {
         web?.onPause()
         showGate("正在验证授权…", false)
         val client = authorityClient()
+        DebugTimeline.mark("auth-enqueue", "request=$id")
         request = executor.submit {
+            DebugTimeline.mark("auth-start", "request=$id")
             val result = client.resolve(origin)
+            DebugTimeline.mark("auth-return", "request=$id result=${result.javaClass.simpleName}")
             handler.post {
                 if (!foreground || id != requestId || (bound ?: candidate) != origin) return@post
                 querying = false
@@ -201,7 +212,7 @@ open class ShopActivity : ComponentActivity() {
                             existing.onResume()
                             display?.update()
                             if (pageReady) refreshDocumentAppearance(existing, viewId, origin, documentId)
-                            if (pageReady) revealWeb() else showGate("正在打开商城…", false)
+                            if (pageReady) revealWeb() else { showGate("正在打开商城…",false);scheduleTimeout(viewId,documentUrl ?: origin);finishIfReady(existing,viewId,origin) }
                         } else openPage(origin, retryUrl ?: origin)
                     }
                     is Authorization.Denied -> {
@@ -232,7 +243,9 @@ open class ShopActivity : ComponentActivity() {
         brandHomeUrl = null
         val mainRequests = java.util.concurrent.ConcurrentHashMap<String, String>()
         pageReady = false
+        DebugTimeline.mark("web-create-before")
         val browser = ObservedWebView(this)
+        DebugTimeline.mark("web-create-after")
         glassSource.attach(browser)
         browser.direction = { show ->
             if (!appearance.gate && !appearance.menu) {
@@ -303,7 +316,7 @@ open class ShopActivity : ComponentActivity() {
             }
 
             override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
-                if (live(view) && authorized) { display?.update(); glassSource.invalidateFrame() }
+                if (live(view) && authorized) { display?.update(); glassSource.dirty() }
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -340,6 +353,8 @@ open class ShopActivity : ComponentActivity() {
                     return
                 }
                 documentId++
+                visualPending=null
+                display?.documentStarted()
                 updateHost(view, url, token, origin)
                 glassSource.invalidateFrame()
                 appearance.toolbar = true
@@ -358,12 +373,14 @@ open class ShopActivity : ComponentActivity() {
 
             override fun onPageCommitVisible(view: WebView, url: String) {
                 if (!live(view) || documentUrl != url || OriginPolicy.normalize(url) != origin) return
+                DebugTimeline.mark("commit", "document=$documentId")
                 committed = true
                 finishIfReady(view, token, origin)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (!live(view) || documentUrl != url || OriginPolicy.normalize(url) != origin) return
+                DebugTimeline.mark("finished", "document=$documentId")
                 finished = true
                 display?.update()
                 refreshDocumentAppearance(view, token, origin, documentId)
@@ -392,17 +409,21 @@ open class ShopActivity : ComponentActivity() {
 
         showGate("正在打开商城…", false)
         scheduleTimeout(token, url)
-        browser.loadUrl(url)
+        afterViewportLayout(browser,appearance.desktop) {
+            display?.prepareInitialScale();display?.update()
+            DebugTimeline.mark("loadUrl");browser.loadUrl(url)
+        }
     }
 
     private fun finishIfReady(view: WebView, token: Long, origin: String) {
-        if (!committed || !finished) return
+        if (!committed || !finished || pageReady || visualPending==documentId) return
         val navigation = documentId
+        visualPending=navigation
         view.postVisualStateCallback(navigation, object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) {
-                if (token != viewId || web !== view || navigation != documentId || !committed || !finished) return
-                pageReady = true
-                cancelTimeout()
+                if (token != viewId || web !== view || navigation != documentId || !committed || !finished || pageReady) return
+                if(!foreground || !authorized) { visualPending=null;return }
+                DebugTimeline.mark("visual-callback", "document=$navigation")
                 // This is the only persistent binding write in the application.
                 if (foreground && authorized && bound == null && candidate == origin) {
                     val persisted = preferences.getString("origin", null)
@@ -430,9 +451,14 @@ open class ShopActivity : ComponentActivity() {
                 }
                 if (foreground && authorized) {
                     retryUrl = null
+                    DebugTimeline.mark("flush-before")
                     CookieManager.getInstance().flush()
-                    display?.settleOverview { token == viewId && web === view && navigation == documentId && foreground && authorized }
-                    revealWeb()
+                    DebugTimeline.mark("flush-after")
+                    val current = { token == viewId && web === view && navigation == documentId && foreground && authorized
+                        && bound == origin && OriginPolicy.normalize(view.url ?: "") == origin }
+                    display?.settleOverview(current) {
+                        if(current()) { visualPending=null;pageReady=true;cancelTimeout();DebugTimeline.mark("overview-settled");revealWeb() }
+                    }
                 }
             }
         })
@@ -489,7 +515,8 @@ open class ShopActivity : ComponentActivity() {
         input.visibility = if (bound == null) View.VISIBLE else View.GONE
         input.isEnabled = !querying && retry || (!querying && message.isEmpty())
         status.text = message
-        status.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        status.visibility = if (message.isEmpty() || bound!=null && appearance.busy) View.GONE else View.VISIBLE
+        confirm.visibility = if(bound!=null && appearance.busy) View.GONE else View.VISIBLE
         confirm.text = if (appearance.busy) "正在进入…" else if (bound != null) "重试" else "进入商城"
         confirm.isEnabled = retry || message.isEmpty()
         status.setTextColor(if (retry) Color.rgb(200, 55, 65) else if (isDark()) Color.LTGRAY else Color.DKGRAY)
@@ -497,9 +524,15 @@ open class ShopActivity : ComponentActivity() {
 
     private fun revealWeb() {
         if (!foreground || !authorized) return
+        DebugTimeline.mark("reveal")
         gate.visibility = View.GONE
-        appearance.ready = true
+        // Ordinary document loads and mode changes have no overlay to detach.
+        // If both booleans stayed false, Compose would have no state change to
+        // schedule the input-release SideEffect after such a load.
+        val needsInputRelease=appearance.gate
+        appearance.ready = !needsInputRelease
         appearance.gate = false
+        if(!needsInputRelease) DebugTimeline.mark("gate-input-released","already detached")
         appearance.toolbar = true
         appearance.canBack = web?.canGoBack() == true
         appearance.bound = bound != null
@@ -514,8 +547,9 @@ open class ShopActivity : ComponentActivity() {
     }
 
     private fun menuAction(index: Int) {
+        DebugTimeline.mark("menu-action","index=$index ready=${appearance.ready} gate=${appearance.gate} pageReady=$pageReady foreground=$foreground authorized=$authorized method=$mainMethod document=$documentId")
         appearance.menu = false
-        if (!foreground || !authorized || appearance.gate || !pageReady) return
+        if (!foreground || !authorized || appearance.gate || !pageReady || !appearance.ready) return
         val browser = web ?: return
         val url = browser.url?.takeIf { OriginPolicy.normalize(it) == bound } ?: return
         if(index==0 || index==1 || index==6) { homeClearPending=false;homeDocument=-1L }
@@ -541,12 +575,38 @@ open class ShopActivity : ComponentActivity() {
                 appearance.ready = false
                 updateSampling()
                 appearance.desktop = !appearance.desktop
-                bound?.let { preferences.edit().putBoolean("desktop:$it", appearance.desktop).apply() }
-                display?.configure(appearance.desktop)
-                browser.requestApplyInsets()
-                browser.reload()
+                val desired=appearance.desktop
+                afterViewportLayout(browser,desired) {
+                    bound?.let { preferences.edit().putBoolean("desktop:$it",desired).apply() }
+                    display?.configure(desired)
+                    browser.reload()
+                }
             }
         }
+    }
+
+    /** Wait for the existing host to apply this mode's insets before computing its scale. */
+    private fun afterViewportLayout(browser: WebView, desktop: Boolean, action: () -> Unit) {
+        val token=viewId;val request=requestId
+        val decor=window.decorView
+        val listener=object: android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                fun remove() { if(decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnPreDrawListener(this) }
+                if(web!==browser || token!=viewId || request!=requestId || !foreground || !authorized) {
+                    DebugTimeline.mark("viewport-layout-cancel")
+                    remove();if(web===browser) appearance.desktop=display?.desktop ?: false
+                    return true
+                }
+                val safe=browser.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()) ?: return true
+                val params=browser.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return true
+                val native=desktop || appearance.external
+                if(browser.width<=0 || params.leftMargin!=(if(native) safe.left else 0) || params.rightMargin!=(if(native) safe.right else 0)) return true
+                DebugTimeline.mark("viewport-layout-ready","width=${browser.width} desktop=$desktop")
+                remove();action();return true
+            }
+        }
+        decor.viewTreeObserver.addOnPreDrawListener(listener)
+        browser.requestApplyInsets();decor.invalidate()
     }
 
     private fun formNotice() { android.app.AlertDialog.Builder(this).setMessage("此页面包含表单或仍在加载，请返回稳定页面后再操作。不会重新提交表单。").setPositiveButton("知道了", null).show() }
@@ -582,7 +642,7 @@ open class ShopActivity : ComponentActivity() {
 
     private fun refreshDocumentAppearance(view: WebView, token: Long, origin: String, document: Long) {
         // Theme may follow each document; the site's name/icon may only come from its homepage.
-        view.evaluateJavascript("""(()=>({dark:document.documentElement.classList.contains('dark')||document.documentElement.dataset.theme==='dark',color:Array.from(document.querySelectorAll('meta[name="theme-color"]')).find(m=>!m.media||matchMedia(m.media).matches)?.content||'',name:document.querySelector('meta[property="og:site_name"]')?.content||document.querySelector('meta[name="application-name"]')?.content||document.title,icon:document.querySelector('link[rel~="icon"]')?.href||''}))()""") { json ->
+        view.evaluateJavascript("""(()=>{if(!document.documentElement)return null;return ({dark:document.documentElement.classList.contains('dark')||document.documentElement.dataset.theme==='dark',color:Array.from(document.querySelectorAll('meta[name="theme-color"]')).find(m=>!m.media||matchMedia(m.media).matches)?.content||'',name:document.querySelector('meta[property="og:site_name"]')?.content||document.querySelector('meta[name="application-name"]')?.content||document.title,icon:document.querySelector('link[rel~="icon"]')?.href||''})})()""") { json ->
             if (token != viewId || web !== view || documentId != document || !authorized) return@evaluateJavascript
             val value = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return@evaluateJavascript
             val color = runCatching { Color.parseColor(value.optString("color")) }.getOrNull()
@@ -636,6 +696,21 @@ open class ShopActivity : ComponentActivity() {
         brandExecutor.shutdownNow()
         glassSource.close()
         super.onDestroy()
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        DebugTimeline.mark("window-enter-complete")
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        DebugTimeline.mark("window-focus",hasFocus.toString())
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if(BuildConfig.DEBUG) DebugTimeline.mark("native-touch", "action=${event.actionMasked} source=${event.source} tool=${event.getToolType(0)} eventTime=${event.eventTime} x=${event.x} y=${event.y} gate=${appearance.gate}")
+        return super.dispatchTouchEvent(event)
     }
 
     private fun isDark() = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES

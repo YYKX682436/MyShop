@@ -50,6 +50,7 @@ class ObservedWebView(context: Context) : WebView(context) {
         if (!sampling) changed?.invoke()
     }
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if(BuildConfig.DEBUG) DebugTimeline.mark("web-touch", "action=${event.actionMasked} source=${event.source} tool=${event.getToolType(0)} eventTime=${event.eventTime} x=${event.x} y=${event.y}")
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = event.x; startY = event.y; lastY = event.y
@@ -91,6 +92,7 @@ data class GlassFrame(val bitmap: Bitmap, val width: Int, val height: Int, val l
 
 /** Fresh, never rewritten bitmaps. Capture only the visible top strip, excluding all native UI. */
 class WebGlassSource {
+    var debugFrozen = false
     private val frameObservers = linkedSetOf<() -> Unit>()
     internal fun observeFrames(observer: () -> Unit): () -> Unit {
         frameObservers.add(observer)
@@ -147,6 +149,7 @@ class WebGlassSource {
             ceil(maxOf(bounds.bottom,expanded?.bottom ?: bounds.bottom)+margin).toInt().coerceAtMost(position[1]+view.height))
     }
     private fun captureBeforeHardwareDraw() {
+        if (BuildConfig.DEBUG && debugFrozen) { ready=false;return }
         if (!ready) return
         ready = false
         val view = browser ?: return
@@ -194,7 +197,7 @@ class WebGlassSource {
         val changed = enabled != next
         enabled = next
         if (!next) { browser?.removeCallbacks(capture);pending=false;ready=false }
-        else if(changed) invalidateFrame()
+        else if(changed) dirty()
     }
     fun dirty() {
         val view = browser ?: return

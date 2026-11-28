@@ -34,9 +34,11 @@ const SCRIPT = String.raw`
           ? "width=1280, initial-scale=" + Math.min(1, state.containerWidthDp / 1280) + ", viewport-fit=cover"
           : "width=device-width, initial-scale=1, viewport-fit=cover"
         const metas = Array.from(document.querySelectorAll('meta[name="viewport"]'))
-        const meta = metas[0] || document.head.appendChild(Object.assign(document.createElement("meta"), { name: "viewport" }))
-        for (const extra of metas.slice(1)) extra.remove()
-        if (meta.content !== content || metas.length > 1) meta.content = content
+        if (!metas.length) metas.push(document.head.appendChild(Object.assign(document.createElement("meta"), { name: "viewport" })))
+        // Next owns these nodes and removes its previous metadata during a route commit.
+        // Removing an extra here races that cleanup and breaks SPA navigation.
+        // Normalize every live viewport; the browser therefore sees one effective policy.
+        for (const meta of metas) if (meta.content !== content) meta.content = content
         return
       }
       delete root.dataset.aikayunShell
@@ -83,7 +85,12 @@ const SCRIPT = String.raw`
       })
     }
 
-    const observer = new MutationObserver(scheduleReconcile)
+    // Normalize streamed route metadata in the same mutation checkpoint. Waiting
+    // for a frame lets its device-width policy briefly resize the desktop page.
+    const observer = new MutationObserver(() => {
+      if (appDisplay()) reconcileViewport()
+      else scheduleReconcile()
+    })
     observer.observe(document.head, {
       attributes: true,
       attributeFilter: ["content", "name"],
@@ -94,7 +101,8 @@ const SCRIPT = String.raw`
     window.addEventListener("resize", scheduleReconcile, { passive: true })
     window.addEventListener("pageshow", scheduleReconcile, { passive: true })
     window.visualViewport?.addEventListener("resize", scheduleReconcile, { passive: true })
-    scheduleReconcile()
+    if (appDisplay()) reconcileViewport()
+    else scheduleReconcile()
   } catch {}
 })();
 `

@@ -72,6 +72,7 @@ try {
   const macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? (existsSync(macChrome) ? macChrome : undefined)
   browser = await chromium.launch({ headless: true, executablePath, args: ["--enable-webgl", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] })
+  if(process.env.STORE_TOUCH_ONLY!=="1") {
   const context = await browser.newContext({ viewport: { width: 390, height: 600 }, deviceScaleFactor: 1, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" })
   await context.addInitScript(() => {
     window.__navResources = { textures: 0, framebuffers: 0, draws: 0 }
@@ -664,7 +665,63 @@ try {
   await mobilePage.keyboard.press("Enter")
   await mobilePage.waitForURL("**/my/orders")
   await mobile.close()
-  console.log(JSON.stringify({ result: "passed", chromium: browser.version(), resourcesBefore: before, resourcesAfter: after, desktopCaptures }))
+  console.log(JSON.stringify({result:"passed",chromium:browser.version(),resourcesBefore:before,resourcesAfter:after,desktopCaptures}))
+  }
+
+  // Narrow physical display, a real 1280 layout viewport, and touch input.
+  // CSS coordinates remain CSS coordinates; only the frozen jitter tolerance scales.
+  for (const physical of [{width:406,height:904},{width:904,height:406}]) {
+    const touch = await browser.newContext({viewport:physical,deviceScaleFactor:3,isMobile:true,hasTouch:true,
+      userAgent:"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36 AikayunShop/1.0.1"})
+    await touch.addInitScript(origin=>{window.__AIKAYUN_DISPLAY__={version:1,origin,desktop:true,topBarDp:68,containerWidthDp:screen.width}},base)
+    const tp=await touch.newPage()
+    await tp.route("**/api/**",async route=>{const u=new URL(route.request().url());const r=await route.fetch({url:`http://127.0.0.1:${backendPort}${u.pathname}${u.search}`});await route.fulfill({response:r})})
+    await tp.goto(base,{waitUntil:"domcontentloaded"})
+    await tp.locator('.store-liquid-nav[data-mode="webgl"]').waitFor()
+    assert.equal(await tp.evaluate(()=>document.documentElement.clientWidth),1280)
+    if(process.env.STORE_TOUCH_ONLY==="1") {
+      await tp.evaluate(()=>{window.__touchLog=[];for(const type of ["pointerdown","pointerup","pointercancel","lostpointercapture","click"])document.addEventListener(type,e=>window.__touchLog.push({type,x:e.clientX,y:e.clientY,p:e.pointerType,prevented:e.defaultPrevented,target:e.target?.closest?.("a")?.getAttribute("href")||e.target?.className}),true)})
+      tp.on("console",m=>{if(m.type()==="error") console.log(m.text())})
+      tp.on("pageerror",e=>console.log("PAGEERROR",e.message))
+      tp.on("response",r=>{if(r.url().includes("_rsc"))console.log("RSC",r.status(),r.url())})
+    }
+    const tc=await touch.newCDPSession(tp)
+    // Playwright boxes / CDP touch coordinates are already viewport-relative.
+    // Scale the tolerance, never scale these coordinates a second time.
+    const point=async i=>{const r=await tp.locator(".store-liquid-link").nth(i).boundingBox();return{x:r.x+r.width/2,y:r.y+r.height/2}}
+    const gesture=async (a,b=a)=>{await tc.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...a,id:1}]});await new Promise(resolve=>setTimeout(resolve,80));await tc.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...b,id:1}]});await new Promise(resolve=>setTimeout(resolve,16));await tc.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]})}
+    const paths=["/","/my/orders","/messages","/my"]
+    for(const i of [1,2,3,0]) {
+      const a=await point(i);const scale=await tp.evaluate(()=>visualViewport.scale);await gesture(a,{x:a.x+6/scale,y:a.y})
+      await tp.waitForURL(base+paths[i])
+      if(process.env.STORE_TOUCH_ONLY==="1") console.log(physical,i,await tp.evaluate(()=>({url:location.pathname,selected:document.querySelector('.store-liquid-link[aria-current="page"]')?.getAttribute("href"),log:window.__touchLog})))
+      try { await tp.waitForFunction(path=>document.querySelector('.store-liquid-link[aria-current="page"]')?.getAttribute("href")===path,paths[i],{timeout:5000}) }
+      catch(error) { console.log("FAILED_STATE",await tp.evaluate(()=>({body:document.querySelector("main")?.innerText.slice(0,250),url:location.href,links:Array.from(document.querySelectorAll(".store-liquid-link")).map(n=>[n.getAttribute("href"),n.getAttribute("aria-current")]),pending:performance.getEntriesByType("resource").slice(-10).map(r=>[r.name,r.duration]),root:document.documentElement.outerHTML.slice(-1000)})));throw error }
+    }
+    // Starting on an unselected order item must end at messages, not at orders.
+    await gesture(await point(1),await point(2));await tp.waitForURL(base+"/messages")
+    // No settled intent may pull a legitimate first child-link click back to messages.
+    await tp.locator('a[href="/messages/announcements"]').waitFor({state:"visible"})
+    await tp.locator('a[href="/messages/announcements"]').tap()
+    await tp.waitForURL(base+"/messages/announcements");await tp.waitForTimeout(1300)
+    assert.equal(new URL(tp.url()).pathname,"/messages/announcements","message child page must remain after the old 1.2s window")
+    // An edge press retains its offset, instead of starting at the old selection.
+    const bar=await tp.locator(".store-liquid-nav").boundingBox()
+    const order=await point(1)
+    await gesture({x:bar.x+7,y:order.y},{x:order.x+10,y:order.y})
+    await tp.waitForURL(base+"/my/orders")
+    const beforeCancel=tp.url(),a=await point(2)
+    await gesture(a,{x:a.x,y:a.y-45})
+    assert.equal(tp.url(),beforeCancel,"vertical departure must not navigate")
+    await tc.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...a,id:1}]})
+    await tc.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...a,id:1},{x:a.x+50,y:a.y,id:2}]})
+    await tc.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]})
+    assert.equal(tp.url(),beforeCancel,"multiple fingers must cancel navigation")
+    const pixels=await tp.locator(".store-liquid-canvas").evaluate(c=>({actual:c.width,expected:Math.round(c.getBoundingClientRect().width*Math.min(devicePixelRatio,3)*Math.min(visualViewport.scale,1))}))
+    assert.ok(Math.abs(pixels.actual-pixels.expected)<=1,"canvas must follow actual displayed pixel width")
+    await touch.close()
+  }
+  console.log(JSON.stringify({desktopTouch:"passed"}))
 } finally {
   await browser?.close()
   server.kill("SIGTERM")
