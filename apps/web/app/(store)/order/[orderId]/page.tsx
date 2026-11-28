@@ -26,6 +26,7 @@ import { supplierStatusLabel } from "@/lib/supplier-order"
 import { getAfterSaleAnchorDestination } from "@/lib/order-after-sale-anchor"
 import { getOrderStatusPollInterval, shouldPollOrderStatus } from "@/lib/order-polling"
 import { canApplyForAfterSale } from "@/lib/guest-order"
+import { saveFile } from "@/lib/native-files"
 
 const PAYMENT_RETURN_TIMEOUT = 20000
 const MANUAL_REFRESH_COOLDOWN = 10
@@ -229,12 +230,7 @@ export default function OrderLifecyclePage({ params }: { params: Promise<{ order
   const exportKeys = async () => {
     try {
       const content = await orderApi.exportKeys(orderId)
-      const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }))
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = "myshop-card-keys.txt"
-      anchor.click()
-      URL.revokeObjectURL(url)
+      await saveFile(new Blob([new TextEncoder().encode(content)], { type: "text/plain;charset=utf-8" }), "myshop-card-keys.txt")
     } catch (error) {
       toast.error(getApiErrorMessage(error, t))
     }

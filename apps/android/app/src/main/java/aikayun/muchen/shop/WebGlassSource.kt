@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.webkit.WebView
 import androidx.compose.runtime.getValue
@@ -15,6 +16,20 @@ import kotlin.math.ceil
 
 /** Only WebView content invalidations schedule capture; Compose/glass draws never schedule it. */
 class ObservedWebView(context: Context) : WebView(context) {
+    var selectionActionMode: android.view.ActionMode? = null
+        private set
+    override fun startActionMode(callback: android.view.ActionMode.Callback, type: Int): android.view.ActionMode? {
+        val wrapped = object : android.view.ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = callback.onCreateActionMode(mode, menu)
+            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = callback.onPrepareActionMode(mode, menu)
+            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem) = callback.onActionItemClicked(mode, item)
+            override fun onDestroyActionMode(mode: android.view.ActionMode) { if (selectionActionMode === mode) selectionActionMode = null; callback.onDestroyActionMode(mode) }
+            override fun onGetContentRect(mode: android.view.ActionMode, view: View, outRect: android.graphics.Rect) {
+                if (callback is android.view.ActionMode.Callback2) callback.onGetContentRect(mode, view, outRect) else super.onGetContentRect(mode, view, outRect)
+            }
+        }
+        return super.startActionMode(wrapped, type).also { if (type == android.view.ActionMode.TYPE_FLOATING) selectionActionMode = it }
+    }
     var changed: (() -> Unit)? = null
     var direction: ((Boolean) -> Unit)? = null
     var interacted: (() -> Unit)? = null

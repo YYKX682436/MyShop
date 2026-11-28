@@ -66,6 +66,14 @@ open class ShopActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var confirm: Button
     private val preferences by lazy { getSharedPreferences("binding", MODE_PRIVATE) }
+    private lateinit var fileChooser: WebFileChooser
+    private lateinit var fileActions: WebFileActions
+    private var fileBridge: WebFileBridge? = null
+    private fun sameFilePage(page: FilePage) = web === page.web && viewId == page.viewId && documentId == page.documentId &&
+        OriginPolicy.normalize(page.web.url ?: "") == page.origin && !isFinishing && !isDestroyed
+    private fun allowedFilePage(page: FilePage) = sameFilePage(page) && foreground && authorized
+    private fun filePage(browser: WebView, origin: String) = FilePage(browser, origin, viewId, documentId)
+    private fun resumeFiles() { fileChooser.resume(); fileBridge?.resume(); fileActions.resume() }
 
     protected open fun authorityClient(): AuthorityClient = AuthorityClient()
     // Default never intercepts content. Debug fixtures override this in a debug-only Activity.
@@ -74,6 +82,8 @@ open class ShopActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         DebugTimeline.mark("onCreate"); if(BuildConfig.DEBUG) DebugTimeline.activity=java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
+        fileChooser = WebFileChooser(this, ::sameFilePage, ::allowedFilePage)
+        fileActions = WebFileActions(this, ::sameFilePage, ::allowedFilePage)
         bound = preferences.getString("origin", null)
         restoreBrand(bound)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -210,6 +220,8 @@ open class ShopActivity : ComponentActivity() {
                         val existing = web
                         if (existing != null && bound != null) {
                             existing.onResume()
+                            fileBridge?.install()
+                            resumeFiles()
                             display?.update()
                             if (pageReady) refreshDocumentAppearance(existing, viewId, origin, documentId)
                             if (pageReady) revealWeb() else { showGate("正在打开商城…",false);scheduleTimeout(viewId,documentUrl ?: origin);finishIfReady(existing,viewId,origin) }
@@ -284,12 +296,28 @@ open class ShopActivity : ComponentActivity() {
                 }
             }
             override fun onShowFileChooser(view: WebView, callback: android.webkit.ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                callback.onReceiveValue(null)
-                unsupported()
-                return true
+                return fileChooser.show(filePage(view, origin), callback, params)
             }
         }
-        browser.setDownloadListener { _, _, _, _, _ -> unsupported() }
+        fileBridge = WebFileBridge(browser, origin, fileActions, ::sameFilePage, ::allowedFilePage)
+        browser.setDownloadListener { target, userAgent, disposition, mime, _ ->
+            fileActions.download(filePage(browser, origin), target, userAgent, disposition, mime) { address, action -> fileBridge?.local(address, action) }
+        }
+        browser.setOnLongClickListener {
+            val hit = browser.hitTestResult
+            if (hit.type != WebView.HitTestResult.IMAGE_TYPE && hit.type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) false
+            else {
+                val page = filePage(browser, origin)
+                fun show(address: String?) {
+                    if (allowedFilePage(page) && !address.isNullOrBlank()) fileActions.imageMenu(page, address) { url, action -> fileBridge?.local(url, action) }
+                }
+                if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+                    val message = Handler(Looper.getMainLooper()) { result -> show(result.data.getString("src")); true }.obtainMessage()
+                    browser.requestFocusNodeHref(message)
+                } else show(hit.extra)
+                true
+            }
+        }
         fun live(view: WebView) = token == viewId && web === view
         browser.interacted = {
             appearanceCheck?.let(handler::removeCallbacks)
@@ -340,8 +368,8 @@ open class ShopActivity : ComponentActivity() {
                     return true
                 }
                 if (request.method == "GET" && request.url.scheme == "https" && OriginPolicy.normalize(target) != null) {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE)) }
-                    catch (_: android.content.ActivityNotFoundException) { unsupported() }
+                    if (request.hasGesture()) externalLink(view, origin, target)
+                    else openExternalBrowser(target)
                 } else unsupported()
                 return true
             }
@@ -353,6 +381,8 @@ open class ShopActivity : ComponentActivity() {
                     return
                 }
                 documentId++
+                fileChooser.cancel(); fileActions.cancel()
+                fileBridge?.documentStarted(filePage(view, origin))
                 visualPending=null
                 display?.documentStarted()
                 updateHost(view, url, token, origin)
@@ -382,6 +412,7 @@ open class ShopActivity : ComponentActivity() {
                 if (!live(view) || documentUrl != url || OriginPolicy.normalize(url) != origin) return
                 DebugTimeline.mark("finished", "document=$documentId")
                 finished = true
+                fileBridge?.install()
                 display?.update()
                 refreshDocumentAppearance(view, token, origin, documentId)
                 finishIfReady(view, token, origin)
@@ -483,6 +514,9 @@ open class ShopActivity : ComponentActivity() {
     }
 
     private fun destroyWeb() {
+        if (::fileChooser.isInitialized) fileChooser.cancel()
+        fileBridge?.close(); fileBridge = null
+        if (::fileActions.isInitialized) fileActions.cancel()
         appearance.samplingAllowed=false
         glassSource.allow(false)
         appearanceCheck?.let(handler::removeCallbacks); appearanceCheck = null
@@ -681,7 +715,28 @@ open class ShopActivity : ComponentActivity() {
 
     private fun unsupported() { Toast.makeText(this, "本阶段暂不支持此操作", Toast.LENGTH_SHORT).show() }
 
+    private fun openExternalBrowser(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        catch (_: android.content.ActivityNotFoundException) { unsupported() }
+    }
+
+    /** Only a real GET gesture with an explicit download anchor gets native file handling. */
+    private fun externalLink(browser: WebView, origin: String, url: String) {
+        val page=filePage(browser,origin)
+        val script="""(()=>{const a=Array.from(document.querySelectorAll('a[download]')).find(a=>a.href===${org.json.JSONObject.quote(url)});return a?a.download:null})()"""
+        browser.evaluateJavascript(script) { value ->
+            if (!allowedFilePage(page)) return@evaluateJavascript
+            val name=runCatching { org.json.JSONTokener(value).nextValue() as? String }.getOrNull()
+            if(name==null) openExternalBrowser(url)
+            else {
+                val disposition=name.takeIf { it.isNotBlank() }?.let { "attachment; filename=\"${WebFileActions.safeName(it,"application/octet-stream")}\"" }
+                fileActions.download(page,url,browser.settings.userAgentString,disposition,null) { address,action -> fileBridge?.local(address,action) }
+            }
+        }
+    }
+
     private fun navigateBack() {
+        (web as? ObservedWebView)?.selectionActionMode?.let { it.finish(); return }
         if (appearance.menu) { appearance.menu = false; updateSampling(); return }
         val browser = web
         if (authorized && gate.visibility != View.VISIBLE && browser != null && browser.canGoBack()) browser.goBack()
@@ -692,6 +747,8 @@ open class ShopActivity : ComponentActivity() {
         foreground = false
         invalidateRequest()
         destroyWeb()
+        fileChooser.close()
+        fileActions.close()
         handler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         brandExecutor.shutdownNow()

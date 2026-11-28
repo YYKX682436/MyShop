@@ -1,4 +1,5 @@
-  import type {
+import { attachmentFilename } from "@/lib/native-files"
+import type {
   ApiResponse,
   PaginatedData,
   UserProfile,
@@ -350,6 +351,9 @@ async function requestText(path: string): Promise<string> {
     const body = await res.json().catch(() => ({ code: res.status, message: res.statusText }))
     throw new ApiError(body.code || res.status, body.message || res.statusText, body.params, res.status)
   }
+  if (res.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "text/plain") {
+    throw new ApiError(500, "导出内容无效，请重试")
+  }
   return res.text()
 }
 
@@ -488,7 +492,7 @@ export const supportApi = {
       : `${admin ? "/admin" : ""}/support/conversations/send`
     return uploadRequest<{ conversation_id: string; message_id: string } | null>(path, form, admin, signal)
   },
-  attachment: async (url: string, signal?: AbortSignal) => {
+  attachment: async (url: string, signal?: AbortSignal, contentType?: string) => {
     if (!/^\/api\/(?:admin\/support|support|after-sale-attachments|supplier-complaint-attachments)\/[a-zA-Z0-9/-]+$/.test(url)) throw new Error("附件地址无效")
     const headers: Record<string, string> = {}
     const token = getSessionToken()
@@ -499,7 +503,13 @@ export const supportApi = {
     const response = await fetch(url, { credentials: "include", headers, signal })
     if (viewer !== messageViewer || (viewer === "guest" && (token !== expectedMessageGuest || token !== getSessionToken()))) throw new DOMException("身份已变化", "AbortError")
     if (!response.ok) throw new Error("附件加载失败")
-    return response.blob()
+    const received = await response.blob()
+    // The server intentionally serves SVG as an attachment/octet-stream for safe browsing.
+    const blob = received.type === "application/octet-stream" && contentType === "image/svg+xml"
+      ? received.slice(0, received.size, "image/svg+xml") : received
+    if (!blob.type.startsWith("image/")) throw new Error("附件类型无效")
+    const extension = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg" } as Record<string, string>)[blob.type] ?? "bin"
+    return { blob, filename: attachmentFilename(response.headers.get("Content-Disposition"), `附件-${url.split("/").at(-1)}.${extension}`) }
   },
 }
 
