@@ -6,6 +6,9 @@ const SCRIPT = String.raw`
     try { localStorage.removeItem("myshop-layout-preference") } catch {}
 
     let scheduled = false
+    let appViewportKey = ""
+    let appViewportContent = ""
+    let appScale = 0
     const viewportWidth = content => {
       const match = content.match(/(?:^|,)\s*width\s*=\s*(\d+)/i)
       return Number(match?.[1] || 0)
@@ -30,15 +33,24 @@ const SCRIPT = String.raw`
         // zoomed out. Scale the existing bottom safe area, while drawing behind it.
         const ratio = String(state.desktop ? width / state.containerWidthDp : 1)
         if (root.style.getPropertyValue("--aikayun-viewport-ratio") !== ratio) root.style.setProperty("--aikayun-viewport-ratio", ratio)
-        const content = state.desktop
-          ? "width=1280, initial-scale=" + Math.min(1, state.containerWidthDp / 1280) + ", viewport-fit=cover"
-          : "width=device-width, initial-scale=1, viewport-fit=cover"
         const metas = Array.from(document.querySelectorAll('meta[name="viewport"]'))
         if (!metas.length) metas.push(document.head.appendChild(Object.assign(document.createElement("meta"), { name: "viewport" })))
+        const key = state.desktop + ":" + state.containerWidthDp
+        if (key !== appViewportKey) {
+          appViewportKey = key
+          appScale = 0
+          appViewportContent = state.desktop
+            ? "width=1280, initial-scale=" + Math.min(1, state.containerWidthDp / 1280) + ", viewport-fit=cover"
+            : "width=device-width, initial-scale=1, viewport-fit=cover"
+        } else if (state.desktop && appScale && metas.some(meta => meta.content !== appViewportContent)) {
+          // A streamed route must retain the user's current pinch zoom. Only
+          // replace metadata here; never rewrite it for each pinch frame.
+          appViewportContent = "width=1280, initial-scale=" + appScale + ", viewport-fit=cover"
+        }
         // Next owns these nodes and removes its previous metadata during a route commit.
         // Removing an extra here races that cleanup and breaks SPA navigation.
         // Normalize every live viewport; the browser therefore sees one effective policy.
-        for (const meta of metas) if (meta.content !== content) meta.content = content
+        for (const meta of metas) if (meta.content !== appViewportContent) meta.content = appViewportContent
         return
       }
       delete root.dataset.aikayunShell
@@ -100,7 +112,12 @@ const SCRIPT = String.raw`
     window.addEventListener("aikayun:display", scheduleReconcile)
     window.addEventListener("resize", scheduleReconcile, { passive: true })
     window.addEventListener("pageshow", scheduleReconcile, { passive: true })
-    window.visualViewport?.addEventListener("resize", scheduleReconcile, { passive: true })
+    window.visualViewport?.addEventListener("resize", () => {
+      if (appDisplay()?.desktop && document.documentElement.clientWidth === 1280) {
+        appScale = Number(window.visualViewport.scale.toFixed(6))
+      }
+      scheduleReconcile()
+    }, { passive: true })
     if (appDisplay()) reconcileViewport()
     else scheduleReconcile()
   } catch {}
