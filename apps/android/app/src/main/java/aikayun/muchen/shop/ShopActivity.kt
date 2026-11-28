@@ -128,6 +128,11 @@ open class ShopActivity : ComponentActivity() {
         })
     }
 
+    override fun onResume() {
+        super.onResume()
+        fileChooser.requestStartupPermission()
+    }
+
     override fun onStart() {
         super.onStart()
         DebugTimeline.mark("onStart")

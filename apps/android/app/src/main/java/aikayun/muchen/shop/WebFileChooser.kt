@@ -1,7 +1,6 @@
 package aikayun.muchen.shop
 
 import android.Manifest
-import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -58,12 +57,12 @@ class WebFileChooser(
     private var sequence = 0L
     private var pending: Operation? = null
     private var flight: Long? = null
-    private var dialog: AlertDialog? = null
+    private var startupRequested = false
     private val worker = Executors.newSingleThreadExecutor()
     private val preferences = activity.getSharedPreferences("file-chooser", 0)
     private val permissions = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val id = flight; flight = null
-        pending?.takeIf { it.id == id }?.let { op -> op.next = { sources(op) } }
+        pending?.takeIf { it.id == id }?.let { op -> op.next = { openPhotos(op) } }
         resume()
     }
     private val photo = activity.registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { result -> returned(listOfNotNull(result)) }
@@ -83,8 +82,8 @@ class WebFileChooser(
         val op = Operation(++sequence, page, FileAccept.parse(params.acceptTypes), params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE, callback)
         pending = op
         op.next = {
-            if (op.accept.images && !preferences.getBoolean("prompted", false) && mediaAccess() == "denied") requestPermissions(op)
-            else if (op.accept.images) sources(op) else openDocuments(op)
+            if (op.accept.images && mediaAccess() == "denied") requestPermissions(op)
+            else if (op.accept.images) openPhotos(op) else openDocuments(op)
         }
         resume()
         return true
@@ -96,30 +95,21 @@ class WebFileChooser(
         else -> "denied"
     }
 
-    private fun requestPermissions(op: Operation) {
+    fun requestStartupPermission() {
+        if (startupRequested) return
+        startupRequested = true
+        if (mediaAccess() == "denied" && flight == null) requestPermissions(null)
+    }
+
+    private fun requestPermissions(op: Operation?) {
         preferences.edit().putBoolean("prompted", true).apply()
-        flight = op.id
+        flight = op?.id ?: 0L
         val names = when {
             Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
             Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
         permissions.launch(names)
-    }
-
-    private fun sources(op: Operation) {
-        dialog = AlertDialog.Builder(activity).setItems(arrayOf("选择照片", "从文件选择", "相册权限")) { _, which ->
-            when (which) {
-                0 -> runOrWait(op) { openPhotos(op) }
-                1 -> runOrWait(op) { openDocuments(op) }
-                else -> runOrWait(op) {
-                    if (mediaAccess() == "full") {
-                        activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
-                        op.next = { sources(op) }
-                    } else requestPermissions(op)
-                }
-            }
-        }.setNegativeButton("取消") { _, _ -> settle(op, null) }.setOnCancelListener { settle(op, null) }.show()
     }
 
     private fun openPhotos(op: Operation) {
@@ -191,7 +181,7 @@ class WebFileChooser(
     }
     private fun settle(op: Operation, values: Array<Uri>?) {
         if (pending !== op) return
-        pending = null; dialog?.dismiss(); dialog = null
+        pending = null
         op.callback.onReceiveValue(values)
     }
     fun cancel() { pending?.let { settle(it, null) } }
