@@ -13,6 +13,11 @@ import { BAR_HEIGHT, BAR_TOP, buildElements, DRAWING_HEIGHT, GROUP, ICON_LAYOUT_
 const Icons = [House, ClipboardList, MessageCircle, UserRound]
 const DRAG_THRESHOLD = 8
 const MESSAGE_TAB = 2
+// A desktop layout may be displayed at one third of its CSS width. Match the
+// actual screen pixels instead of rasterizing every FBO at unscaled device DPR.
+function navigationDpr() {
+  return Math.min(window.devicePixelRatio || 1, 3) * Math.min(window.visualViewport?.scale ?? 1, 1)
+}
 const NAV_STYLE = {
   top: BAR_TOP,
   "--store-bar-height": `${BAR_HEIGHT}px`,
@@ -38,7 +43,7 @@ function tabContentColor(nav: HTMLElement, dark: boolean): [number, number, numb
   return dark ? [168 / 255, 177 / 255, 189 / 255, 1] : [101 / 255, 117 / 255, 139 / 255, 1]
 }
 
-type ActivePointer = { id: number; type: string; startX: number; startY: number; lastX: number; lastY: number; startTarget: number; clicked: number; dragged: boolean }
+type ActivePointer = { id: number; type: string; startX: number; startY: number; lastX: number; lastY: number; startTarget: number; threshold: number; width: number; clicked: number; dragged: boolean }
 type SuppressedClick = { id: number; x: number; y: number; until: number }
 
 /** Stop an interrupted hold without committing its target. */
@@ -78,17 +83,19 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
   const backdropRef = useRef<StoreBackdrop | null>(null)
   const pointerRef = useRef<ActivePointer | null>(null)
   const ignoredPointers = useRef(new Set<number>())
+  const cancelledClicks = useRef(new Set<number>())
   const suppressed = useRef<SuppressedClick | null>(null)
   const pathRef = useRef(pathname)
   const themeRef = useRef(resolvedTheme)
   const selectedRef = useRef(selected)
-  const intentRef = useRef<{ path: string; settledUntil: number } | null>(null)
+  const intentRef = useRef<{ path: string } | null>(null)
   const [ready, setReady] = useState(false)
   const [generation, setGeneration] = useState(0)
   useLayoutEffect(() => {
     pathRef.current = pathname
     themeRef.current = resolvedTheme
     selectedRef.current = selected
+    if (intentRef.current?.path === pathname) intentRef.current = null
   }, [pathname, resolvedTheme, selected])
 
   useEffect(() => {
@@ -134,7 +141,7 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
   const navigate = useCallback((index: number) => {
     const path = PATHS[index]
     if (!path || path === pathRef.current && (!intentRef.current || intentRef.current.path === path)) return
-    intentRef.current = { path, settledUntil: 0 }
+    intentRef.current = { path }
     router.replace(path, { scroll: false })
   }, [router])
 
@@ -147,24 +154,13 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
   useEffect(() => {
     if (!active) { intentRef.current = null; setReady(false); return }
     backdropRef.current?.invalidate("页面切换", "route")
-    const pointer = pointerRef.current
-    if (pointer) {
-      pointerRef.current = null
-      suppressed.current = { id: pointer.id, x: pointer.lastX, y: pointer.lastY, until: Date.now() + 700 }
-      const nav = navRef.current
-      if (nav) delete nav.dataset.touchActive
-      if (nav?.hasPointerCapture(pointer.id)) nav.releasePointerCapture(pointer.id)
-      if (rendererRef.current) restoreRoute(rendererRef.current, selected)
-    }
+    // This stable bar can receive the next gesture before a prior route effect runs.
+    // Do not cancel that gesture merely because the previous target committed.
     const intent = intentRef.current
-    if (intent && intent.path !== pathname && (intent.settledUntil === 0 || intent.settledUntil > Date.now())) {
+    if (intent && intent.path !== pathname) {
       router.replace(intent.path, { scroll: false })
       return
     }
-    if (intent?.path === pathname) {
-      intent.settledUntil = Date.now() + 1200
-      window.setTimeout(() => { if (intentRef.current === intent && intent.settledUntil <= Date.now()) intentRef.current = null }, 1250)
-    } else intentRef.current = null
     const renderer = rendererRef.current
     if (renderer && !pointerRef.current) restoreRoute(renderer, selected)
   }, [active, pathname, router, selected])
@@ -180,7 +176,7 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
     try {
       renderer = new LiquidGlassRenderer(canvas)
       rendererRef.current = renderer
-      renderer.dpr = Math.min(window.devicePixelRatio || 1, 3)
+      renderer.dpr = navigationDpr()
       renderer.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       renderer.ensureToggleState(GROUP, Math.max(0, selectedRef.current), LiquidGlassRenderer.TAB_PRESSED_SCALE, TAB_COUNT - 1)
       // The badge stays crisp in the DOM but follows the same container
@@ -204,7 +200,7 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
         const rect = canvas.getBoundingClientRect()
         if (!rect.width || !rect.height) return
         const width = nav.getBoundingClientRect().width
-        renderer.dpr = Math.min(window.devicePixelRatio || 1, 3)
+        renderer.dpr = navigationDpr()
         renderer.resize(rect.width, rect.height)
         const dark = themeRef.current === "dark"
         renderer.setElements(buildElements(width, dark, (rect.width - width) / 2, tabContentColor(nav, dark)))
@@ -225,6 +221,8 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
       backdropRef.current = backdrop
       const observer = new ResizeObserver(configure)
       observer.observe(canvas)
+      const zoomChanged = () => { if (Math.abs(renderer.dpr - navigationDpr()) > 0.01) configure() }
+      window.visualViewport?.addEventListener("resize", zoomChanged)
       const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
       const motionChanged = () => {
         renderer.reducedMotion = motion.matches
@@ -285,6 +283,7 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
       return () => {
         disposed = true
         observer.disconnect()
+        window.visualViewport?.removeEventListener("resize", zoomChanged)
         motion.removeEventListener("change", motionChanged)
         document.removeEventListener("visibilitychange", visibility)
         canvas.removeEventListener("webglcontextlost", lost)
@@ -331,23 +330,46 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
   }, [])
   useEffect(() => {
     const blur = () => cancel()
+    const extraPointer = (event: globalThis.PointerEvent) => {
+      if (event.pointerType === "touch" && pointerRef.current && event.pointerId !== pointerRef.current.id) {
+        cancelledClicks.current.add(pointerRef.current.id)
+        cancelledClicks.current.add(event.pointerId)
+        ignoredPointers.current.add(pointerRef.current.id)
+        ignoredPointers.current.add(event.pointerId)
+        cancel()
+      }
+    }
     window.addEventListener("blur", blur)
-    return () => window.removeEventListener("blur", blur)
+    window.addEventListener("resize",blur)
+    window.visualViewport?.addEventListener("resize",blur)
+    window.addEventListener("pointerdown", extraPointer, true)
+    return () => { window.removeEventListener("blur",blur);window.removeEventListener("resize",blur);window.visualViewport?.removeEventListener("resize",blur);window.removeEventListener("pointerdown",extraPointer,true) }
   }, [cancel])
 
   function down(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    if (pointerRef.current) { ignoredPointers.current.add(event.pointerId); return }
+    if (ignoredPointers.current.has(event.pointerId)) return
+    if (cancelledClicks.current.size > 8) cancelledClicks.current.clear()
+    if (pointerRef.current) { ignoredPointers.current.add(event.pointerId); cancel(); return }
     const renderer = rendererRef.current
     const target = (event.target as Element).closest<HTMLAnchorElement>("a[data-tab]")
     if (!renderer || target && !event.currentTarget.contains(target) || !target && event.target !== event.currentTarget) return
     const clicked = target ? Number(target.dataset.tab) : tabAtPoint(event.currentTarget, event.clientX, event.clientY)
     if (clicked === null) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const width = tabWidth(rect.width)
+    // Only the tolerance is converted. Pointer positions and bounds stay in CSS pixels.
+    // Freeze the conversion for this gesture; focus/zoom cannot change it mid-drag.
+    const dpToCss = event.pointerType === "touch" ? 1 / Math.max(0.01, window.visualViewport?.scale ?? 1) : 1
+    // Clamp the rendered destination, not the origin: edge presses must retain
+    // their offset when the finger moves back across the bar.
+    const startTarget = (event.clientX - rect.left - TAB_INSET) / width - 0.5
     pointerRef.current = { id: event.pointerId, type: event.pointerType, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY,
-      startTarget: renderer.getTabTarget(GROUP), clicked, dragged: false }
+      startTarget, threshold: DRAG_THRESHOLD * dpToCss, width, clicked, dragged: false }
     if (event.pointerType === "touch") event.currentTarget.dataset.touchActive = "true"
     event.currentTarget.setPointerCapture(event.pointerId)
-    renderer.beginTabDrag(GROUP, pointerRef.current.startTarget, TAB_COUNT)
+    renderer.beginTabDrag(GROUP, startTarget, TAB_COUNT)
+    renderer.dragTab(GROUP, startTarget, event.clientX, event.clientX, width, TAB_COUNT)
   }
   function move(event: PointerEvent<HTMLElement>) {
     const pointer = pointerRef.current
@@ -357,9 +379,12 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
     pointer.lastY = event.clientY
     const dx = event.clientX - pointer.startX
     const dy = event.clientY - pointer.startY
-    if (!pointer.dragged && Math.abs(dx) >= DRAG_THRESHOLD && Math.abs(dx) > Math.abs(dy)) pointer.dragged = true
-    if (pointer.dragged) renderer.dragTab(GROUP, pointer.startTarget, event.clientX, pointer.startX,
-      tabWidth(event.currentTarget.getBoundingClientRect().width), TAB_COUNT)
+    if (!pointer.dragged && Math.abs(dx) >= pointer.threshold && Math.abs(dx) > Math.abs(dy)) pointer.dragged = true
+    if (!pointer.dragged && (Math.abs(dy) >= pointer.threshold || tabAtPoint(event.currentTarget, event.clientX, event.clientY) !== pointer.clicked)) {
+      cancel(event.pointerId, { x: event.clientX, y: event.clientY })
+      return
+    }
+    if (pointer.dragged) renderer.dragTab(GROUP, pointer.startTarget, event.clientX, pointer.startX, pointer.width, TAB_COUNT)
   }
   function up(event: PointerEvent<HTMLElement>) {
     if (ignoredPointers.current.delete(event.pointerId)) {
@@ -369,14 +394,16 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
     const pointer = pointerRef.current
     const renderer = rendererRef.current
     if (!pointer || pointer.id !== event.pointerId || !renderer) return
+    const dx = event.clientX - pointer.startX
+    const dy = event.clientY - pointer.startY
+    if (!pointer.dragged && Math.abs(dx) >= pointer.threshold && Math.abs(dx) > Math.abs(dy)) pointer.dragged = true
     if (!pointer.dragged) {
-      if (tabAtPoint(event.currentTarget, event.clientX, event.clientY) !== pointer.clicked) {
+      if (Math.abs(dy) >= pointer.threshold || tabAtPoint(event.currentTarget, event.clientX, event.clientY) !== pointer.clicked) {
         cancel(event.pointerId, { x: event.clientX, y: event.clientY })
         return
       }
     }
-    if (pointer.dragged) renderer.dragTab(GROUP, pointer.startTarget, event.clientX, pointer.startX,
-      tabWidth(event.currentTarget.getBoundingClientRect().width), TAB_COUNT)
+    if (pointer.dragged) renderer.dragTab(GROUP, pointer.startTarget, event.clientX, pointer.startX, pointer.width, TAB_COUNT)
     const target = renderer.endTabDrag(GROUP, TAB_COUNT)
     const destination = pointer.dragged ? target : pointer.clicked
     if (!pointer.dragged && destination !== target) renderer.setTabSelected(GROUP, destination, TAB_COUNT)
@@ -388,6 +415,12 @@ export function StoreBottomNavigation({ sourceRef }: { sourceRef: RefObject<HTML
   }
   function suppressClick(event: MouseEvent<HTMLElement>) {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.detail === 0) return
+    const nativePointerId = (event.nativeEvent as globalThis.MouseEvent & { pointerId?: number }).pointerId
+    if (nativePointerId !== undefined && cancelledClicks.current.delete(nativePointerId)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     const last = suppressed.current
     if (!last || Date.now() > last.until) return
     const pointerId = (event.nativeEvent as globalThis.MouseEvent & { pointerId?: number }).pointerId

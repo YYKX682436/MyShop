@@ -14,6 +14,8 @@ class AppDisplay(private val view: WebView, private val origin: String, private 
     private val metadataSupported = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
     private val originalMetadata = if (metadataSupported) WebSettingsCompat.getUserAgentMetadata(view.settings) else null
     private var script: ScriptHandler? = null
+    private var installedPayload: String? = null
+    private var injectedPayload: String? = null
     private var fitPending = false
     private var generation = 0
     private var closed = false
@@ -28,8 +30,7 @@ class AppDisplay(private val view: WebView, private val origin: String, private 
         // WebView initialScale is physical-pixel percent (unlike CSS viewport scale).
         // Pin the first desktop presentation before its one reload; otherwise WebView may
         // retain the previous document's mobile zoom even with a 1280 layout viewport.
-        val pixels = if (view.width > 0) view.width else view.resources.displayMetrics.widthPixels
-        view.setInitialScale(if (value) kotlin.math.round(pixels * 100f / 1280f).toInt().coerceAtLeast(1) else 0)
+        prepareInitialScale()
         view.settings.apply {
             useWideViewPort = true
             loadWithOverviewMode = true
@@ -61,28 +62,44 @@ class AppDisplay(private val view: WebView, private val origin: String, private 
         })();
     """.trimIndent()
 
+    fun prepareInitialScale() {
+        val pixels = if(view.width>0) view.width else view.resources.displayMetrics.widthPixels
+        view.setInitialScale(if(desktop) kotlin.math.round(pixels*100f/1280f).toInt().coerceAtLeast(1) else 0)
+        install()
+    }
+    fun documentStarted() { injectedPayload=null }
     fun update() {
         if (OriginPolicy.normalize(view.url ?: "") != origin) return
         install()
-        view.evaluateJavascript(javascript(), null)
+        val payload=state()
+        if(payload!=injectedPayload) { injectedPayload=payload;view.evaluateJavascript(javascript(),null);DebugTimeline.mark("display-inject") }
     }
     private fun install() {
+        val payload=state()
+        if(payload==installedPayload) return
+        installedPayload=payload
         script?.remove(); script = null
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             script = WebViewCompat.addDocumentStartJavaScript(view, javascript(), setOf(wireOrigin))
         }
     }
-    fun settleOverview(isCurrent: () -> Boolean) {
-        if (!desktop || !fitPending || closed) return
+    fun settleOverview(isCurrent: () -> Boolean, complete: () -> Unit) {
+        if(closed || !isCurrent()) return
+        if (!desktop || !fitPending) { complete();return }
         fitPending = false
         val expected = generation
         view.evaluateJavascript("window.visualViewport?.width || innerWidth") { result ->
             if (closed || expected != generation || !desktop || !isCurrent()) return@evaluateJavascript
-            val width = result.toFloatOrNull() ?: return@evaluateJavascript
+            val width = result.toFloatOrNull() ?: run { complete();return@evaluateJavascript }
             val factor = width / 1280f
             // One display correction after the document is drawable, without another load.
             // Some WebViews preserve the old page zoom despite the new initial-scale meta.
-            if (factor in 0.05f..20f && kotlin.math.abs(factor - 1f) > 0.03f) view.zoomBy(factor)
+            if (factor in 0.05f..20f && kotlin.math.abs(factor - 1f) > 0.03f) {
+                view.zoomBy(factor)
+                view.postVisualStateCallback(expected.toLong(),object: WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) { if(!closed && expected==generation && isCurrent()) complete() }
+                })
+            } else complete()
         }
     }
     fun close() { closed = true; generation++; script?.remove(); script = null }

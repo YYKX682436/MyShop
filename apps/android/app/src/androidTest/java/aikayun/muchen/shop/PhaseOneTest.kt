@@ -56,6 +56,8 @@ class PhaseOneTest : InstrumentationTestCase() {
         activity.findViewById<Button>(R.id.confirm).performClick()
     }
     private fun visible(activity: Activity) = activity.findViewById<WebView>(R.id.browser)?.visibility == View.VISIBLE
+    private fun appearance(activity: ShopActivity) = ShopActivity::class.java.getDeclaredField("appearance")
+        .apply { isAccessible=true }.get(activity) as ShellAppearance
     private fun status(activity: Activity) = activity.findViewById<TextView>(R.id.status)?.text?.toString() ?: ""
     private fun nativeBounds(label: String): android.graphics.Rect? {
         fun find(node: android.view.accessibility.AccessibilityNodeInfo?): android.graphics.Rect? {
@@ -249,7 +251,6 @@ class PhaseOneTest : InstrumentationTestCase() {
             instrumentation.sendStatus(0,android.os.Bundle().apply { putString("menuState","index=$index menu=${state.menu} ready=${state.ready} gate=${state.gate} desktop=${state.desktop} source=${source.captures} url=$liveUrl") })
             if(nativeBounds("切换电脑模式")==null) {
                 instrumentation.uiAutomation.takeScreenshot().let { image -> java.io.File(output,"miss.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) } }
-                nativeClick("更多操作");Thread.sleep(700)
             }
             assertNotNull("live ordinary menu opens",nativeBounds("切换电脑模式"))
             intervals.put(org.json.JSONObject().put("startNs",start).put("endNs",System.nanoTime()))
@@ -593,7 +594,7 @@ class PhaseOneTest : InstrumentationTestCase() {
     }
 
     private fun action(activity: ShopActivity, item: Int) {
-        waitFor("native menu becomes available") { ShopActivity::class.java.getDeclaredField("pageReady").apply { isAccessible=true }.getBoolean(activity) }
+        waitFor("native menu becomes available") { appearance(activity).ready }
         ui { ShopActivity::class.java.getDeclaredMethod("menuAction", Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(activity, item) }
     }
 
@@ -602,9 +603,7 @@ class PhaseOneTest : InstrumentationTestCase() {
         submit(activity, "b.fixture.test")
         waitFor("bind") { visible(activity) }
         script(activity, "localStorage.setItem('mode','preserved');document.cookie='mode=preserved;secure;samesite=lax';document.querySelector('a').href='/second?q=ok#anchor'")
-        val gateDeadline=System.currentTimeMillis()+5000
-        while(nativeBounds("成功绑定后，需清除应用数据才能更换商城")!=null && System.currentTimeMillis()<gateDeadline) Thread.sleep(50)
-        Thread.sleep(150) // the actual overlay tree has left; allow its final draw to commit
+        waitFor("input modifiers released") { appearance(activity).ready }
         val rect = org.json.JSONArray(script(activity, "(()=>{const r=document.querySelector('a').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,innerWidth]})()"))
         var x = 0f; var y = 0f
         ui {
@@ -614,9 +613,15 @@ class PhaseOneTest : InstrumentationTestCase() {
             x = (location[0] + rect.getDouble(0) * scale).toFloat(); y = (location[1] + rect.getDouble(1) * scale).toFloat()
         }
         val time = android.os.SystemClock.uptimeMillis()
-        instrumentation.sendPointerSync(android.view.MotionEvent.obtain(time,time,android.view.MotionEvent.ACTION_DOWN,x,y,0))
+        instrumentation.sendStatus(0,android.os.Bundle().apply { putString("firstLinkInput","x=$x y=$y css=$rect focus=${activity.hasWindowFocus()} ready=${appearance(activity).ready}") })
+        fun touch(action: Int) {
+            val properties=arrayOf(android.view.MotionEvent.PointerProperties().apply { id=0;toolType=android.view.MotionEvent.TOOL_TYPE_FINGER })
+            val coords=arrayOf(android.view.MotionEvent.PointerCoords().apply { this.x=x;this.y=y;pressure=1f;size=1f })
+            instrumentation.sendPointerSync(android.view.MotionEvent.obtain(time,android.os.SystemClock.uptimeMillis(),action,1,properties,coords,0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0))
+        }
+        touch(android.view.MotionEvent.ACTION_DOWN)
         Thread.sleep(80)
-        instrumentation.sendPointerSync(android.view.MotionEvent.obtain(time,android.os.SystemClock.uptimeMillis(),android.view.MotionEvent.ACTION_UP,x,y,0))
+        touch(android.view.MotionEvent.ACTION_UP)
         waitFor("GET second") { activity.findViewById<WebView>(R.id.browser)?.url?.contains("/second?q=ok#anchor") == true && activity.findViewById<WebView>(R.id.browser).progress == 100 }
         Thread.sleep(300)
         val before = FixtureActivity.loads.size
