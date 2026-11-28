@@ -126,7 +126,13 @@ export class StoreBackdrop {
   }
   private captureRect(frame: Rect, tight: boolean): Rect {
     const page = this.pageBounds()
-    const margin = tight ? 32 : MARGIN
+    // A 360 CSS-pixel margin becomes a short finger movement in a zoomed-out
+    // desktop page. Cache one visible viewport plus the existing prefetch band,
+    // so ordinary back-and-forth scrolling crops a valid frame instead of
+    // repeatedly cloning the DOM. Keep the raster below 4096px at capture DPR 1.5.
+    const viewport = window.visualViewport
+    const margin = tight ? 32 : viewport && viewport.scale < 1
+      ? Math.min(1200, Math.max(MARGIN, viewport.height + PREFETCH)) : MARGIN
     // A centered canvas can start on a half output pixel. Leave a small
     // horizontal allowance so rounding the clip does not cut off that edge.
     const left = Math.max(page.x, Math.floor(frame.x - 2))

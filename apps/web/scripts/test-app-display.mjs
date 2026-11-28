@@ -32,6 +32,9 @@ try {
   const gap = await page.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--aikayun-topbar-gap')))
   assert.ok(Math.abs(gap - 68 * 1280/406) < 1)
   assert.ok(Math.abs(await page.locator('#bottom-control').evaluate(e=>parseFloat(getComputedStyle(e).bottom)) - 16*1280/406)<0.2)
+  const cdp = await context.newCDPSession(page)
+  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 0.45 })
+  await page.waitForFunction(()=>Math.abs(visualViewport.scale-0.45)<0.001)
   // Next.js may replace viewport tags on client navigation. The one observer must reconcile it.
   const streamedPolicy=await page.evaluate(async()=>{const meta=document.createElement('meta');meta.name='viewport';meta.content='width=device-width, initial-scale=1';document.head.append(meta);window.__frameworkViewport=meta;await new Promise(queueMicrotask);return meta.content})
   assert.ok(streamedPolicy.includes('width=1280'),'streamed viewport must be normalized before the next frame')
@@ -42,6 +45,7 @@ try {
   await page.evaluate(()=>window.__frameworkViewport.parentNode.removeChild(window.__frameworkViewport))
   assert.equal(await page.locator('meta[name="viewport"]').count(),1)
   assert.equal(await page.evaluate(()=>document.documentElement.clientWidth),1280)
+  assert.ok(Math.abs(await page.evaluate(()=>visualViewport.scale)-0.45)<0.001,"route metadata must preserve the user's pinch zoom")
   await page.evaluate(()=>{window.__AIKAYUN_DISPLAY__.desktop=false;dispatchEvent(new Event('aikayun:display'))})
   await page.waitForTimeout(100)
   assert.equal(await page.evaluate(()=>document.documentElement.clientWidth),406)
