@@ -40,7 +40,9 @@ class FixtureActivity : ShopActivity() {
             return snapshot
         }
     }
-    override fun interceptResource(request: WebResourceRequest): WebResourceResponse {
+    override fun interceptResource(request: WebResourceRequest): WebResourceResponse? {
+        if (request.url.host == "127.0.0.1" && request.url.port == 18726) return null
+        if (request.url.host == "files.fixture.test") return WebResourceResponse("text/html", "UTF-8", assets.open("files-fixture.html"))
         if (request.isForMainFrame) {
             loads.add(request.url.toString())
             val wait = pageWait

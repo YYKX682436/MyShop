@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{font:18px sans-serif;margin:0;padding:105px 20px 20px;background:#f4f7fc;color:#172033}button,input{font:inherit;min-height:44px;margin:4px 0;max-width:100%}img{width:100px;height:100px;object-fit:contain}p{user-select:text}label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<title>P4 P5 受控验收</title><h3>文件能力验收</h3><p id="copy">商品说明、订单卡密、客服中文文字可以选择复制</p>
+<div><img id="image"><a href="/product"><img id="linked"></a><img id="private"></div>
+<label>头像单选 <input id="avatar" aria-label="选择头像" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.heic,.heif"></label>
+<label>客服多选 <input id="support" aria-label="选择客服图片" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml" multiple></label>
+<label>普通文件 <input id="generic" aria-label="选择普通文件" type="file" multiple></label>
+<button onclick="saveKeys()">卡密导出</button><button onclick="saveSvg()">私有 SVG 下载</button><button onclick="saveLarge()">10 MiB 附件</button>
+<pre id="status">就绪</pre><script>
+const png='iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAApElEQVR4nO3QQQ0AIBDAsJODScTiBAd82aPJBCydtY8ezfeDeIAAAQIEKBwgQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQIAAAQoHCBAgQD+7EsPbK6aXCaQAAAAASUVORK5CYII=';
+const raw=Uint8Array.from(atob(png),c=>c.charCodeAt(0));const imageBlob=new Blob([raw],{type:'image/png'});
+image.src='data:image/png;base64,'+png;linked.src=image.src;private.src=URL.createObjectURL(imageBlob);
+window.selected=[];window.selectedFiles=[];window.result='';window.keys='中文卡密\n卡号：甲123\n密码：乙456\n第二行：完整内容\n';const statusNode=document.getElementById('status');
+async function picked(input){
+  const rows=[];
+  for(const file of input.files){const bytes=new Uint8Array(await file.arrayBuffer());const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');rows.push({name:file.name,type:file.type,size:file.size,hash});}
+  selected=rows;selectedFiles=Array.from(input.files);statusNode.textContent=JSON.stringify(rows);input.value='';
+}
+for(const input of document.querySelectorAll('input'))input.onchange=()=>picked(input);
+async function run(blob,name,action='save'){result='working';try{await aikayunFiles.transfer(blob,name,action);result='done';statusNode.textContent='保存完成';}catch(error){result=error.message;statusNode.textContent=result;}}
+async function uploadGeneric(){try{const form=new FormData();for(const file of selectedFiles)form.append('file',file);window.echo=await(await fetch('http://127.0.0.1:18726/echo',{method:'POST',body:form})).json();}catch(e){window.echo={error:e.message}}}
+function saveKeys(){return run(new Blob([new TextEncoder().encode(keys)],{type:'text/plain;charset=utf-8'}),'p3-卡密.txt');}
+function saveSvg(){return run(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="blue"/></svg>'],{type:'image/svg+xml'}),'p3-私有附件.svg');}
+function saveLarge(){const bytes=new Uint8Array(10*1024*1024-1024);bytes.set(raw);return run(new Blob([bytes],{type:'image/png'}),'p3-大附件.png');}
+</script>

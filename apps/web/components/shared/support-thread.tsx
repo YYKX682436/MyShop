@@ -11,6 +11,8 @@ import { notifyMessagesChanged } from "@/components/store/message-summary"
 import { useVisiblePoll } from "@/hooks/use-visible-poll"
 import { createPendingSupportMessage, shouldFetchConversationDetail, SupportReadQueue, type PendingSupportMessage } from "@/lib/support-message-state"
 import { formatYuan } from "@/lib/utils"
+import { saveFile } from "@/lib/native-files"
+import { toast } from "sonner"
 import { supportApi, type SupportActivity, type SupportAttachment, type SupportConversation } from "@/services/api"
 
 type SaleContext = { orderId: string; orderNo: string; requestId: string; round: number }
@@ -464,21 +466,24 @@ function ImagePreview({ url, alt }: { url: string; alt: string }) {
 
 function PrivateAttachment({ attachment }: { attachment: SupportAttachment }) {
   const [url, setUrl] = useState<string | null>(null)
+  const [file, setFile] = useState<{ blob: Blob; filename: string } | null>(null)
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const controller = new AbortController(); let objectUrl: string | null = null
-    setError(false); setUrl(null)
-    supportApi.attachment(attachment.url, controller.signal).then(blob => {
+    setError(false); setUrl(null); setFile(null)
+    supportApi.attachment(attachment.url, controller.signal, attachment.content_type).then(file => {
       if (controller.signal.aborted) return
-      objectUrl = URL.createObjectURL(blob); setUrl(objectUrl)
+      objectUrl = URL.createObjectURL(file.blob); setUrl(objectUrl); setFile(file)
     }).catch(() => { if (!controller.signal.aborted) setError(true) })
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [attachment.url, retry])
+  }, [attachment.url, attachment.content_type, retry])
   if (error) return <button type="button" className="inline-flex h-32 w-36 items-center justify-center rounded-control text-xs text-destructive" onClick={() => setRetry(value => value + 1)}>图片加载失败 · 重试</button>
   if (!url) return <span className="inline-flex h-32 w-36 items-center justify-center rounded-control text-xs text-muted-foreground">加载图片…</span>
-  if (attachment.content_type === "image/svg+xml") return <a href={url} download="附件.svg" className="text-xs underline">下载附件</a>
+  if (attachment.content_type === "image/svg+xml") return <button type="button" className="text-xs underline" onClick={() => {
+    if (file) void saveFile(file.blob, file.filename).catch(error => toast.error(error instanceof Error ? error.message : "附件保存失败"))
+  }}>下载附件</button>
   return <>
     <button type="button" onClick={() => setOpen(true)} className="flex h-32 w-36 items-center justify-center rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="查看聊天图片">
       {/* eslint-disable-next-line @next/next/no-img-element */}
