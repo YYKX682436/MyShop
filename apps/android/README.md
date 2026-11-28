@@ -1,12 +1,12 @@
 # MyShop Android · 第三阶段 P4/P5
 
-正式包 `aikayun.muchen.shop`，艾卡云 `1.0.1 (5)`。最低 **Android 12 / API 31**（第一阶段是 API 26）；targetSdk 保持 36，compileSdk 37。
+正式包 `aikayun.muchen.shop`，艾卡云 `1.0.1 (6)`。最低 **Android 12 / API 31**（第一阶段是 API 26）；targetSdk 保持 36，compileSdk 37。
 
 保留 P2/P3/P6/P7 顶栏、玻璃、品牌、键盘和电脑模式。本轮接入 P4 原生文字选择及图片保存/分享，P5 系统单/多文件选择、普通 HTTPS 下载、卡密和私有附件交接。支付、定位、相机、录音和更新中心继续延期。
 
 ## 文件操作
 
-`WebFileChooser` 在 Activity 初始化时固定注册 launcher；图片优先 AndroidX Photo Picker，保留 SAF 文件入口及无处理程序时的 GET_CONTENT 回退。按网页 MIME/扩展名 accept 和多选参数返回可读 `content://`，不复制、压缩或伪装文件。首次选图申请兼容媒体读取权限（Android 12 的权限限至 API 32、Android 13 图片权限、Android 14+ 同次申请完整/部分权限）；拒绝后仍可选择和保存，来源菜单可重新管理权限。文件系统访问保持关闭。
+`WebFileChooser` 在 Activity 初始化时固定注册 launcher；图片直接进入 AndroidX Photo Picker，不再弹出来源三选项；普通文件 input 进入 SAF，无处理程序时 GET_CONTENT 回退。按网页 MIME/扩展名 accept 和多选参数返回可读 `content://`，不复制、压缩或伪装文件。启动时申请备用媒体读取权限，点击图片上传仍未授权时再次申请后继续选图；兼容权限（Android 12 的权限限至 API 32、Android 13 图片权限、Android 14+ 同次申请完整/部分权限）；拒绝后仍可选择和保存，不以该权限作为上传前提。文件系统访问保持关闭。
 
 选择器操作 ID 独立于授权 requestId，绑定 WebView、origin、viewId 和 documentId。正常后台往返保留回调和结果，Allowed 后恢复；换文档、明确撤权和销毁只结算一次取消。授权失败沿用原重试入口，不绕过授权。
 
@@ -52,7 +52,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 python3 apps/android/scripts/build-release.py
 ```
 
-沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-5-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
+沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-6-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
 
 ```sh
 apps/android/gradlew -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
@@ -86,3 +86,5 @@ debug 使用独立 `aikayun.muchen.shop.phase1test`，fixture Activity 和实际
 网页实际变更通过仓库唯一入口 `bash scripts/release-production.sh` 发布；Android 自身不需服务器部署。最终正式包用 `adb -s feb70d35 install -r`，不卸载正式包。
 
 DEBUG 包另有受 DUMP 权限保护的时间线导出器，以及只连接本机隔离后端、加载真实构建底栏的 DesktopTouchFixtureActivity。DEBUG A/B 仅暂停新的软件采样并保留已有图像，不改变 UA、布局或输入；正式包不包含这些入口。网页触屏拖动容差按真实 visualViewport.scale 冻结换算，起点取实际按下位置；底栏目标提交即结束 pending intent。viewport 脚本在同一 MutationObserver 检查点同步 React/Next 管理的 meta 内容，不删除其节点，不留一帧默认 device-width 导致的桌面缩放跳变。玻璃 Canvas/FBO 的 DPR 跟随实际屏幕显示比例，普通手机布局保持原分辨率。
+
+2026-11-29 小修：输入页去掉外层卡片/边框/阴影；菜单关闭即移除旧弹层以避免快速连点被拦截。此轮按要求只构建签名安装，不运行功能测试，由用户验收。

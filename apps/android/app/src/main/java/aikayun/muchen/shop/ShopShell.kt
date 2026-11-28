@@ -150,6 +150,8 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                         val anchor = rememberGlasmioMenuAnchorState()
                         val typography = MaterialTheme.typography
                         MaterialTheme(typography=typography.copy(bodyLarge=typography.bodyLarge.copy(fontSize=16.sp,lineHeight=22.sp))) {
+                            // Dispose the closing popup immediately so it cannot swallow the next tap.
+                            androidx.compose.runtime.key(appearance.menu) {
                             GlasmioMenu(
                                 expanded = appearance.menu,
                                 onExpandedChange = { appearance.menu = it },
@@ -161,14 +163,14 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                                 anchorEnabled = appearance.ready,
                                 menuAnchorState = anchor,
                                 morphFromAnchor = false, keepAnchorVisible = true, fullScreen = false, forceBelowAnchor = true,
-                                onMenuAlphaChanged = { menuVisible = !appearance.gate && it > 0f },
+                                onMenuAlphaChanged = { menuVisible = appearance.menu && !appearance.gate && it > 0f },
                                 onMenuBoundsChanged = {
                                     val screen=IntArray(2);val window=IntArray(2)
                                     hostView.getLocationOnScreen(screen);hostView.getLocationInWindow(window)
                                     source.menuBounds(it.translate(Offset((window[0]-screen[0]).toFloat(),(window[1]-screen[1]).toFloat())))
                                 },
                                 anchor = { open ->
-                                    NavigationGlass(Modifier.size(toolbarHeight).glasmioMenuAnchor(anchor).semantics { contentDescription = "更多操作" }, dark, backdropReady=source.frame!=null, onClick=open) {
+                                    NavigationGlass(Modifier.size(toolbarHeight).glasmioMenuAnchor(anchor).semantics { contentDescription = "更多操作" }, dark, backdropReady=source.frame!=null, onClick={ appearance.menu = !appearance.menu }) {
                                         val color = LocalContentColor.current
                                         Canvas(Modifier.size(24.dp)) { for (i in 1..3) drawCircle(color, radius=1.6.dp.toPx(), center=Offset(size.width*i/4,size.height/2)) }
                                     }
@@ -182,6 +184,7 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                                         onClick={ if(appearance.menu) { action(index);close() } })
                                 }
                                 }
+                            }
                             }
                         }
                     }
@@ -209,9 +212,7 @@ fun ShopShell(browser: WebView?, gate: LinearLayout, appearance: ShellAppearance
                             if(appearance.busy) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)
                             else AndroidView(factory={ (gate.parent as? ViewGroup)?.removeView(gate);gate },modifier=Modifier.widthIn(max=360.dp).fillMaxWidth())
                         } else {
-                            Surface(Modifier.widthIn(max=400.dp).fillMaxWidth(),shape=RoundedCornerShape(32.dp),
-                                color=MaterialTheme.colorScheme.surface.copy(alpha=0.8f),shadowElevation=12.dp,
-                                border=androidx.compose.foundation.BorderStroke(1.dp,Color.White.copy(alpha=if(dark) 0.12f else 0.85f))) {
+                            Box(Modifier.widthIn(max=400.dp).fillMaxWidth()) {
                                 Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                                     Image(painterResource(R.drawable.ic_shop),null,Modifier.size(56.dp))
                                     Spacer(Modifier.height(14.dp))
