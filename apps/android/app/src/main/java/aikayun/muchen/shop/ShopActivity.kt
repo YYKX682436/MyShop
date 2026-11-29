@@ -28,6 +28,7 @@ import java.util.concurrent.Future
 open class ShopActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
+    private val cookieWriter = Executors.newSingleThreadExecutor()
     private var request: Future<*>? = null
     private var requestId = 0L
     private var viewId = 0L
@@ -169,8 +170,16 @@ open class ShopActivity : ComponentActivity() {
             web?.onPause()
             showGate("正在验证授权…", false)
         }
-        CookieManager.getInstance().flush()
+        persistCookies()
         super.onStop()
+    }
+
+    /** Persist off the UI thread; rendering uses the already-current in-memory cookie store. */
+    private fun persistCookies() {
+        // Avoid initializing the WebView provider when a permission dialog backgrounds an unbound app.
+        if (web == null) return
+        val cookies = CookieManager.getInstance()
+        cookieWriter.execute { cookies.flush() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -488,9 +497,7 @@ open class ShopActivity : ComponentActivity() {
                 }
                 if (foreground && authorized) {
                     retryUrl = null
-                    DebugTimeline.mark("flush-before")
-                    CookieManager.getInstance().flush()
-                    DebugTimeline.mark("flush-after")
+                    persistCookies()
                     val current = { token == viewId && web === view && navigation == documentId && foreground && authorized
                         && bound == origin && OriginPolicy.normalize(view.url ?: "") == origin }
                     display?.settleOverview(current) {
@@ -755,6 +762,7 @@ open class ShopActivity : ComponentActivity() {
         fileChooser.close()
         fileActions.close()
         handler.removeCallbacksAndMessages(null)
+        cookieWriter.shutdown() // Drain queued persistence; do not interrupt login-state writes.
         executor.shutdownNow()
         brandExecutor.shutdownNow()
         glassSource.close()

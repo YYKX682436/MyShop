@@ -40,8 +40,8 @@ class WebFileActions(private val activity: ComponentActivity, private val same: 
     private var imageDialog: Dialog? = null
     private val handler = Handler(Looper.getMainLooper())
     internal val worker = Executors.newSingleThreadExecutor()
-    private val transfers = File(activity.cacheDir, "file-transfers").apply { mkdirs() }
-    private val shared = File(activity.cacheDir, "shared").apply { mkdirs() }
+    private val transfers by lazy { File(activity.cacheDir, "file-transfers").apply { mkdirs() } }
+    private val shared by lazy { File(activity.cacheDir, "shared").apply { mkdirs() } }
     private class Job(val page: FilePage, val done: (Result<String>) -> Unit, @Volatile var cancelled: Boolean = false,
         var ready: (() -> Unit)? = null, var temporary: File? = null)
     private val jobs = mutableSetOf<Job>()
