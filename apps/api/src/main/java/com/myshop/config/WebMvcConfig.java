@@ -116,6 +116,22 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         String location = "file:" + uploadStorage.directory().toString().replace('\\', '/') + "/";
+        // ResourceHttpRequestHandler retains native GET/HEAD, conditional requests and byte ranges.
+        registry.addResourceHandler("/uploads/public/*")
+                .addResourceLocations(location)
+                .setCacheControl(CacheControl.noCache().cachePublic())
+                .resourceChain(false)
+                .addResolver(new PathResourceResolver() {
+                    @Override
+                    protected Resource resolveResourceInternal(HttpServletRequest request, String resourcePath,
+                            List<? extends Resource> locations, ResourceResolverChain chain) {
+                        String filename;
+                        try { filename = org.springframework.web.util.UriUtils.decode(resourcePath, java.nio.charset.StandardCharsets.UTF_8); }
+                        catch (IllegalArgumentException invalid) { return null; }
+                        String path = publicMediaVisibility.aliasPath(filename);
+                        return path == null ? null : super.resolveResourceInternal(request, path, locations, chain);
+                    }
+                });
         registry.addResourceHandler("/uploads/**")
                 .addResourceLocations(location)
                 .resourceChain(false)

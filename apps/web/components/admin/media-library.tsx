@@ -102,7 +102,7 @@ export function MediaLibrary({ onSelect, showHeader = false }: { onSelect?: (ite
   const copy = useCallback(async (item: MediaItem) => {
     if (!item.url || item.status !== "ready") return
     try {
-      await navigator.clipboard.writeText(new URL(item.url, window.location.origin).href)
+      await navigator.clipboard.writeText(new URL(item.public_url || item.url, window.location.origin).href)
       toast.success(t("admin.mediaCopied"))
     } catch { toast.error(t("admin.mediaCopyFailed")) }
   }, [t])
@@ -238,7 +238,7 @@ export function MediaLibrary({ onSelect, showHeader = false }: { onSelect?: (ite
     <Dialog open={!!preview} onOpenChange={open => { if (!open) setPreview(null) }}>
       <DialogContent className="flex max-h-[90dvh] max-w-4xl flex-col overflow-hidden">
         <DialogHeader><DialogTitle>{t("admin.mediaPreview")}</DialogTitle><DialogDescription className="break-all">{preview?.name}</DialogDescription></DialogHeader>
-        {preview?.url && <><div className="relative min-h-48 h-[min(60dvh,40rem)] w-full overflow-hidden rounded-card bg-surface-muted">{preview.type === "video" ? <video controls preload="metadata" width={1280} height={720} src={preview.url} className="h-full w-full object-contain" /> : <ProductImage src={preview.url} alt={preview.name} sizes="(max-width: 768px) 90vw, 768px" className="object-contain" />}</div>
+        {preview?.url && <><div className="relative min-h-48 h-[min(60dvh,40rem)] w-full overflow-hidden rounded-card bg-surface-muted">{preview.type === "video" ? <video controls preload="metadata" width={1280} height={720} src={preview.public_url || preview.url} className="h-full w-full object-contain" /> : <ProductImage src={preview.public_url || preview.url} alt={preview.name} sizes="(max-width: 768px) 90vw, 768px" className="object-contain" />}</div>
           {preview.type === "image" && <p className="text-xs text-muted-foreground">{zh ? "原文件" : "Original"}: {formatSize(preview.original_size ?? preview.size)} · {zh ? "展示" : "Display"}: {formatSize(preview.size)} · {zh ? "清晰版" : "Clear"}: {formatSize(preview.clear_size ?? preview.size)}</p>}
           <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" onClick={() => void copy(preview)}>{t("admin.mediaCopy")}</Button>{showHeader && <Button type="button" variant="destructive" onClick={() => manage(preview)}>{t("admin.mediaDelete")}</Button>}{onSelect && <Button type="button" onClick={() => { onSelect(preview); setPreview(null) }}>{t("admin.mediaUse")}</Button>}</div></>}
       </DialogContent>

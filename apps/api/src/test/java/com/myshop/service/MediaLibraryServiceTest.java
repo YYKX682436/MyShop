@@ -17,8 +17,9 @@ class MediaLibraryServiceTest {
                 CREATE TABLE media_assets(id UUID PRIMARY KEY,original_filename VARCHAR,storage_path VARCHAR,display_path VARCHAR,
                   thumbnail_path VARCHAR,clear_path VARCHAR,mime_type VARCHAR,media_type VARCHAR,size_bytes BIGINT,original_size_bytes BIGINT,
                   thumbnail_size_bytes BIGINT,clear_size_bytes BIGINT,width INT,height INT,duration_ms BIGINT,created_at TIMESTAMP,
-                  processing_status VARCHAR,deleted_at TIMESTAMP,cleanup_error VARCHAR,upload_cleanup_error VARCHAR,processing_error VARCHAR,processing_reason VARCHAR,scope VARCHAR,reused_asset_id UUID)
+                  processing_status VARCHAR,deleted_at TIMESTAMP,cleanup_error VARCHAR,upload_cleanup_error VARCHAR,processing_error VARCHAR,processing_reason VARCHAR,scope VARCHAR,owner_user_id UUID,reused_asset_id UUID)
                 """);
+        jdbc.execute("CREATE TABLE media_public_aliases(filename VARCHAR,asset_id UUID,storage_path VARCHAR)");
         jdbc.execute("CREATE TABLE media_references(asset_id UUID,owner_type VARCHAR,owner_id UUID,field VARCHAR)");
         UUID image = UUID.randomUUID(), avatar = UUID.randomUUID(), video = UUID.randomUUID();
         insert(jdbc, image, "商品封面.jpg", "images/cover.webp", "IMAGE", "SHARED", 1000, "2024-01-01 00:00:00");

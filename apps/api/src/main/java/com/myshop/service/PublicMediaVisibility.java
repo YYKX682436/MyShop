@@ -35,4 +35,18 @@ public class PublicMediaVisibility {
             return false;
         }
     }
+
+    /** Resolve registered shared aliases only, then run the original path/deletion checks. */
+    public String aliasPath(String filename) {
+        if (filename == null || !filename.matches("[A-Za-z0-9一-龥][A-Za-z0-9一-龥 _-]*\\.(jpg|jpeg|png|gif|webp|bmp|avif|heic|heif|mp4|webm|mov)")) return null;
+        try {
+            var paths = jdbc.query("""
+                    SELECT p.storage_path FROM media_public_aliases p JOIN media_assets a ON a.id=p.asset_id
+                    WHERE p.filename=? AND a.scope='SHARED' AND a.owner_user_id IS NULL
+                      AND a.deleted_at IS NULL AND a.processing_status='READY'
+                      AND p.storage_path IN (a.storage_path,a.display_path,a.thumbnail_path,a.clear_path)
+                    """, (rs, n) -> rs.getString(1), filename);
+            return paths.size() == 1 && visible(paths.getFirst()) ? paths.getFirst() : null;
+        } catch (DataAccessException exception) { return null; }
+    }
 }
