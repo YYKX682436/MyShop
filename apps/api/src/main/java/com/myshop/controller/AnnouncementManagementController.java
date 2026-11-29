@@ -23,7 +23,8 @@ public class AnnouncementManagementController {
                        @JsonAlias("showInMessages") Boolean showInMessages,
                        @JsonAlias("showAsPopup") Boolean showAsPopup,
                        @JsonAlias("popupFrequency") String popupFrequency,
-                       @JsonAlias("audienceUserIds") List<UUID> audienceUserIds) {}
+                       @JsonAlias("audienceUserIds") List<UUID> audienceUserIds,
+                       @JsonAlias("audienceIncludeGuests") Boolean audienceIncludeGuests) {}
 
     private UUID site(String scope) {
         if (!"admin".equals(scope) && !"subsite".equals(scope))
@@ -61,6 +62,6 @@ public class AnnouncementManagementController {
         if (request == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "通知内容不完整");
         return new AnnouncementService.Edit(request.requestKey(), request.title(), request.body(),
                 request.audienceType(), request.audienceLevelIds(), request.publish(), request.showInMessages(),
-                request.showAsPopup(), request.popupFrequency(), request.audienceUserIds());
+                request.showAsPopup(), request.popupFrequency(), request.audienceUserIds(), Boolean.TRUE.equals(request.audienceIncludeGuests()));
     }
 }

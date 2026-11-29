@@ -53,7 +53,11 @@ public class AnnouncementService {
 
     public record Edit(UUID requestKey, String title, String body, String audienceType,
                        List<UUID> audienceLevelIds, boolean publish, Boolean showInMessages,
-                       Boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds) {
+                       Boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds, boolean audienceIncludeGuests) {
+        public Edit(UUID requestKey, String title, String body, String audienceType, List<UUID> audienceLevelIds,
+                    boolean publish, Boolean showInMessages, Boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds) {
+            this(requestKey,title,body,audienceType,audienceLevelIds,publish,showInMessages,showAsPopup,popupFrequency,audienceUserIds,false);
+        }
         public Edit(UUID requestKey, String title, String body, String audienceType,
                     List<UUID> audienceLevelIds, boolean publish) {
             this(requestKey, title, body, audienceType, audienceLevelIds, publish, true, false, "ONCE", List.of());
@@ -312,7 +316,7 @@ public class AnnouncementService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> managementData(UUID siteId) {
-        List<Map<String, Object>> announcements = jdbc.query("SELECT id,title,body,status,published_at,publish_version,audience_type,audience_level_ids,audience_user_ids,show_in_messages,show_as_popup,popup_frequency "
+        List<Map<String, Object>> announcements = jdbc.query("SELECT id,title,body,status,published_at,publish_version,audience_type,audience_level_ids,audience_include_guests,audience_user_ids,show_in_messages,show_as_popup,popup_frequency "
                         + "FROM site_announcements WHERE site_scope=" + SITE_SCOPE + " ORDER BY created_at DESC,id DESC",
                 (rs, n) -> announcement(rs), siteId);
         List<Map<String, Object>> levels = jdbc.query("SELECT level.id,level.name FROM user_levels level "
@@ -335,10 +339,10 @@ public class AnnouncementService {
             var references = mediaAssets == null ? null : mediaAssets.lockAnnouncement(normalized.body());
             validateAudienceMedia(normalized, references);
             int inserted = jdbc.update("""
-                    INSERT INTO site_announcements(id,site_id,title,body,status,audience_type,audience_level_ids,create_key,create_fingerprint,show_in_messages,show_as_popup,popup_frequency,audience_user_ids)
-                    VALUES (?,?,?,?,'DRAFT',?,?::uuid[],?,?,?,?,?,?::uuid[]) ON CONFLICT DO NOTHING
+                    INSERT INTO site_announcements(id,site_id,title,body,status,audience_type,audience_level_ids,create_key,create_fingerprint,audience_include_guests,show_in_messages,show_as_popup,popup_frequency,audience_user_ids)
+                    VALUES (?,?,?,?,'DRAFT',?,?::uuid[],?,?,?,?,?,?,?::uuid[]) ON CONFLICT DO NOTHING
                     """, newId, siteId, normalized.title(), normalized.body(), normalized.audienceType(),
-                    arrayValue(normalized.audienceLevelIds()), edit.requestKey(), fingerprint, normalized.showInMessages(),
+                    arrayValue(normalized.audienceLevelIds()), edit.requestKey(), fingerprint, normalized.audienceIncludeGuests(), normalized.showInMessages(),
                     normalized.showAsPopup(), normalized.popupFrequency(), arrayValue(normalized.audienceUserIds()));
             if (inserted == 0) {
                 var prior = jdbc.query("SELECT id,create_fingerprint FROM site_announcements WHERE site_scope=" + SITE_SCOPE + " AND create_key=?",
@@ -361,10 +365,10 @@ public class AnnouncementService {
             mediaAssets.verifyHistoricalAnnouncementAvatarReferences(old.getFirst(), references);
         }
         if (jdbc.update("""
-                UPDATE site_announcements SET title=?,body=?,audience_type=?,audience_level_ids=?::uuid[],show_in_messages=?,show_as_popup=?,popup_frequency=?,audience_user_ids=?::uuid[],updated_at=CURRENT_TIMESTAMP
+                UPDATE site_announcements SET title=?,body=?,audience_type=?,audience_level_ids=?::uuid[],audience_include_guests=?,show_in_messages=?,show_as_popup=?,popup_frequency=?,audience_user_ids=?::uuid[],updated_at=CURRENT_TIMESTAMP
                 WHERE id=? AND site_scope=
                 """ + SITE_SCOPE, normalized.title(), normalized.body(), normalized.audienceType(),
-                arrayValue(normalized.audienceLevelIds()), normalized.showInMessages(), normalized.showAsPopup(),
+                arrayValue(normalized.audienceLevelIds()), normalized.audienceIncludeGuests(), normalized.showInMessages(), normalized.showAsPopup(),
                 normalized.popupFrequency(), arrayValue(normalized.audienceUserIds()), id, siteId) != 1)
             throw notFound();
         if (mediaAssets != null) mediaAssets.replaceReferences("ANNOUNCEMENT", id, references, "body");
@@ -446,7 +450,7 @@ public class AnnouncementService {
     }
 
     private static String visibilityClause(Identity identity, List<Object> args) {
-        if (identity == null || identity.userId() == null) return "a.audience_type='ALL'";
+        if (identity == null || identity.userId() == null) return "(a.audience_type='ALL' OR (a.audience_type='LEVELS' AND a.audience_include_guests))";
         args.add(identity.userId());
         return "(a.audience_type='ALL' OR EXISTS (SELECT 1 FROM users audience_user "
                 + "WHERE audience_user.id=? AND audience_user.is_deleted=0 AND (a.audience_type='LOGGED_IN' "
@@ -500,6 +504,7 @@ public class AnnouncementService {
         try { result.put("unread", rs.getBoolean("unread")); } catch (SQLException ignored) { /* Not requested for management/detail. */ }
         try {
             result.put("audience_type", rs.getString("audience_type"));
+            result.put("audience_include_guests", rs.getBoolean("audience_include_guests"));
             Array value = rs.getArray("audience_level_ids");
             List<UUID> ids = new ArrayList<>();
             if (value != null) for (Object raw : (Object[]) value.getArray()) ids.add(raw instanceof UUID uuid ? uuid : UUID.fromString(raw.toString()));
@@ -520,7 +525,7 @@ public class AnnouncementService {
 
     private record Normalized(UUID requestKey, String title, String body, String audienceType,
                               List<UUID> audienceLevelIds, boolean publish, boolean showInMessages,
-                              boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds) {}
+                              boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds, boolean audienceIncludeGuests) {}
 
     private static Normalized validate(Edit edit) {
         if (edit == null || edit.body() == null || edit.body().isBlank() || edit.body().length() > 100_000)
@@ -535,7 +540,8 @@ public class AnnouncementService {
             if (values.size() > 500 || values.stream().anyMatch(java.util.Objects::isNull)
                     || new HashSet<>(values).size() != values.size()) throw bad("通知范围无效");
         }
-        if (("LEVELS".equals(type) != !ids.isEmpty()) || ("USERS".equals(type) != !users.isEmpty())) throw bad("请选择对应的通知范围");
+        if (edit.audienceIncludeGuests() && !"LEVELS".equals(type)) throw bad("只有指定等级范围可以包含游客");
+        if (("LEVELS".equals(type) != (!ids.isEmpty() || edit.audienceIncludeGuests())) || ("USERS".equals(type) != !users.isEmpty())) throw bad("请选择对应的通知范围");
         ids = ids.stream().sorted(Comparator.comparing(UUID::toString)).toList();
         users = users.stream().sorted(Comparator.comparing(UUID::toString)).toList();
         boolean messages = edit.showInMessages() == null || edit.showInMessages();
@@ -543,7 +549,7 @@ public class AnnouncementService {
         if (!messages && !popup) throw bad("请选择至少一种展示方式");
         String frequency = edit.popupFrequency() == null ? "ONCE" : edit.popupFrequency();
         if (!Set.of("ONCE", "SESSION", "DAILY").contains(frequency)) throw bad("弹窗频率无效");
-        return new Normalized(edit.requestKey(), title, edit.body(), type, ids, edit.publish(), messages, popup, frequency, users);
+        return new Normalized(edit.requestKey(), title, edit.body(), type, ids, edit.publish(), messages, popup, frequency, users, edit.audienceIncludeGuests());
     }
 
     private static byte[] fingerprint(Normalized edit) {
@@ -552,6 +558,7 @@ public class AnnouncementService {
                     String.join(",", edit.audienceLevelIds().stream().map(UUID::toString).toList()), Boolean.toString(edit.publish()), Boolean.toString(edit.showInMessages()),
                     Boolean.toString(edit.showAsPopup()), edit.popupFrequency(),
                     String.join(",", edit.audienceUserIds().stream().map(UUID::toString).toList()));
+            if (edit.audienceIncludeGuests()) value += "\u0000include-guests:true";
             return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }

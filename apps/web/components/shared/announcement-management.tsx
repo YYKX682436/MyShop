@@ -28,6 +28,7 @@ function audienceName(item: SiteAnnouncement, levels: NotificationLevel[]) {
   if (item.audience_type === "USERS") return `指定用户（${item.audience_user_ids?.length ?? 0}）`
   if (item.audience_type !== "LEVELS") return "所有人（含游客）"
   const names = (item.audience_level_ids ?? []).map(id => levels.find(level => level.id === id)?.name ?? "已失效等级")
+  if (item.audience_include_guests) names.unshift("游客（未登录）")
   return names.length ? names.join("、") : "等级范围无效"
 }
 
@@ -40,6 +41,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
   const [audience, setAudience] = useState<Audience>("ALL")
+  const [includeGuests, setIncludeGuests] = useState(false)
   const [audienceLevels, setAudienceLevels] = useState<string[]>([])
   const [audienceUsers, setAudienceUsers] = useState<string[]>([])
   const [userSearch, setUserSearch] = useState("")
@@ -55,7 +57,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
   const selected = items.find(item => item.id === selectedId)
   const sortedAudienceLevels = [...audienceLevels].sort()
   const savedAudienceLevels = [...(selected?.audience_level_ids ?? [])].sort()
-  const channelsDirty = showInMessages !== (selected?.show_in_messages ?? true)
+  const channelsDirty = includeGuests !== (selected?.audience_include_guests ?? false) || showInMessages !== (selected?.show_in_messages ?? true)
     || showAsPopup !== (selected?.show_as_popup ?? false)
     || popupFrequency !== (selected?.popup_frequency ?? "ONCE")
     || JSON.stringify([...audienceUsers].sort()) !== JSON.stringify([...(selected?.audience_user_ids ?? [])].sort())
@@ -102,6 +104,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
     setSelectedId(item?.id ?? null)
     setRequestKey(newRequestKey())
     setTitle(item?.title ?? ""); setBody(item?.body ?? "")
+    setIncludeGuests(item?.audience_include_guests ?? false)
     setAudience(item?.audience_type ?? "ALL"); setAudienceLevels(item?.audience_level_ids ?? [])
     setAudienceUsers(item?.audience_user_ids ?? []); setUserSearch(""); setUserResults([])
     setShowInMessages(item?.show_in_messages ?? true); setShowAsPopup(item?.show_as_popup ?? false)
@@ -111,7 +114,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
   async function save(publish: boolean) {
     if (uploading) { toast.error("请等待图片上传完成"); return }
     if (!body.trim() || body.length > 100000) { toast.error("请填写不超过 100000 个字符的正文"); return }
-    if (audience === "LEVELS" && audienceLevels.length === 0) { toast.error("请选择至少一个等级"); return }
+    if (audience === "LEVELS" && audienceLevels.length === 0 && !includeGuests) { toast.error("请选择游客或至少一个等级"); return }
     if (audience === "USERS" && !audienceUsers.length) { toast.error("请选择至少一个用户"); return }
     if (!showInMessages && !showAsPopup) { toast.error("请选择至少一种展示方式"); return }
     setBusy(true)
@@ -122,6 +125,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
         title: title.trim() || null,
         body,
         audienceType: audience,
+        audienceIncludeGuests: audience === "LEVELS" && includeGuests,
         audienceLevelIds: audience === "LEVELS" ? sortedAudienceLevels : [],
         audienceUserIds: audience === "USERS" ? [...audienceUsers].sort() : [],
         showInMessages, showAsPopup, popupFrequency,
@@ -130,7 +134,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
       const updated = await load()
       setSelectedId(result.id); setRequestKey(newRequestKey())
       const saved = updated.announcements.find(item => item.id === result.id)
-      if (saved) { setTitle(saved.title ?? ""); setBody(saved.body); setAudience(saved.audience_type ?? "ALL"); setAudienceLevels(saved.audience_level_ids ?? []); setAudienceUsers(saved.audience_user_ids ?? []);
+      if (saved) { setIncludeGuests(saved.audience_include_guests ?? false); setTitle(saved.title ?? ""); setBody(saved.body); setAudience(saved.audience_type ?? "ALL"); setAudienceLevels(saved.audience_level_ids ?? []); setAudienceUsers(saved.audience_user_ids ?? []);
         setShowInMessages(saved.show_in_messages ?? true); setShowAsPopup(saved.show_as_popup ?? false); setPopupFrequency(saved.popup_frequency ?? "ONCE") }
       else if (id === result.id) { setTitle(title.trim()); setBody(body) }
       toast.success(publish ? "通知已发布" : "草稿已保存")
@@ -203,9 +207,9 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">可见范围</legend>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "ALL"} onChange={() => { setAudience("ALL"); setAudienceLevels([]); setAudienceUsers([]) }} />所有人（含游客）</label>
-            <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "LOGGED_IN"} onChange={() => { setAudience("LOGGED_IN"); setAudienceLevels([]); setAudienceUsers([]) }} />所有已登录用户</label>
-            {scope === "admin" && <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "USERS"} onChange={() => { setAudience("USERS"); setAudienceLevels([]) }} />指定用户</label>}
+            <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "ALL"} onChange={() => { setAudience("ALL"); setIncludeGuests(false); setAudienceLevels([]); setAudienceUsers([]) }} />所有人（含游客）</label>
+            <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "LOGGED_IN"} onChange={() => { setAudience("LOGGED_IN"); setIncludeGuests(false); setAudienceLevels([]); setAudienceUsers([]) }} />所有已登录用户</label>
+            {scope === "admin" && <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "USERS"} onChange={() => { setAudience("USERS"); setIncludeGuests(false); setAudienceLevels([]) }} />指定用户</label>}
             <label className="inline-flex min-h-11 items-center gap-2"><input type="radio" name="notification-audience" checked={audience === "LEVELS"} onChange={() => { setAudience("LEVELS"); setAudienceUsers([]) }} />指定等级</label>
           </div>
           {audience === "USERS" && scope === "admin" && <div className="space-y-2 rounded-control border border-border-subtle p-3">
@@ -214,6 +218,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
             <ul className="space-y-1">{audienceUsers.map(id => <li key={id} className="flex items-center justify-between gap-2 text-xs"><span className="min-w-0 break-all">{userResults.find(user => user.id === id)?.username ?? id}</span><Button type="button" variant="ghost" size="sm" aria-label={`移除用户 ${id}`} onClick={() => setAudienceUsers(current => current.filter(value => value !== id))}>移除</Button></li>)}</ul>
           </div>}
           {audience === "LEVELS" && <div className="grid gap-x-4 gap-y-1 rounded-control border border-border-subtle p-3 sm:grid-cols-2">
+            <label className="col-span-full inline-flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={includeGuests} onChange={event => setIncludeGuests(event.target.checked)} />游客（未登录）</label>
             {levels.map(level => <label key={level.id} className="inline-flex min-h-10 min-w-0 items-center gap-2 text-sm">
               <input type="checkbox" checked={audienceLevels.includes(level.id)} onChange={event => setAudienceLevels(current => event.target.checked ? [...current, level.id] : current.filter(id => id !== level.id))} />
               <span className="min-w-0 break-words">{level.name}</span>

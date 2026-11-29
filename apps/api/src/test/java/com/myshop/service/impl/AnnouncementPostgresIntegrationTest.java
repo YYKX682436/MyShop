@@ -159,6 +159,10 @@ class AnnouncementPostgresIntegrationTest {
         UUID key = UUID.randomUUID();
         var edit = new AnnouncementService.Edit(key, "标题", "同一正文", "ALL", List.of(), true);
         UUID first = service.save(null, null, edit);
+        try {
+            byte[] legacy = java.security.MessageDigest.getInstance("SHA-256").digest(String.join("\u0000", "标题", "同一正文", "ALL", "", "true", "true", "false", "ONCE", "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertArrayEquals(legacy,jdbc.queryForObject("SELECT create_fingerprint FROM site_announcements WHERE id=?",byte[].class,first));
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
         assertEquals(first, service.save(null, null, edit));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM site_announcements WHERE create_key=?", Integer.class, key));
         assertThrows(BusinessException.class, () -> service.save(null, null,
@@ -366,6 +370,40 @@ class AnnouncementPostgresIntegrationTest {
         assertEquals(id, service.publicDetail(null, id, "guest").get("id"));
         assertEquals(false, service.managementList(null).getFirst().get("show_as_popup"));
         assertEquals(true, service.managementList(null).getFirst().get("show_in_messages"));
+    }
+
+    @Test void guestOnlyAndMixedLevelAudiencesUseEverySharedVisibilityCheck() {
+        UUID level = addLevel("游客组合", 1, 299);
+        UUID user = addUser("guest-mixed", "guest-mixed@example.test", level, 123599);
+        for (UUID site : java.util.Arrays.asList(null, createGuestTestSite(user))) {
+            UUID only = service.save(site,null,new AnnouncementService.Edit(UUID.randomUUID(),"游客","正文","LEVELS",List.of(),true,true,true,"ONCE",List.of(),true));
+            UUID mixed = service.save(site,null,new AnnouncementService.Edit(UUID.randomUUID(),"组合","正文","LEVELS",List.of(level),true,true,true,"ONCE",List.of(),true));
+            assertEquals(2,service.publicList(site,0,30,"guest").size());
+            assertEquals(2L,service.summary(site,"guest").get("unread"));
+            assertNotNull(service.publicList(site,null,30,"guest",true).get("first_unread_id"));
+            assertEquals(only,service.publicDetail(site,only,"guest").get("id"));
+            assertEquals(2,service.refreshVisible(site,List.of(only,mixed),"guest").size());
+            assertEquals(2,service.markAllVisibleRead(site,"guest").size());
+            assertEquals(2,service.popups(site,"guest").size());
+            service.closePopup(site,only,1,"ONCE","ONCE","guest");
+            RequestContext.set(new RequestContext.UserInfo(user,"guest-mixed","USER"));
+            assertEquals(1,service.publicList(site,0,30,null).size());
+            assertThrows(BusinessException.class,()->service.publicDetail(site,only,null));
+            assertThrows(BusinessException.class,()->service.markRead(site,only,1,null));
+            assertThrows(BusinessException.class,()->service.closePopup(site,only,1,"ONCE","ONCE",null));
+            assertEquals(1,service.popups(site,null).size());
+            RequestContext.clear();
+            assertEquals(only,service.publicDetail(site,only,"guest").get("id"));
+            assertTrue((Boolean)service.managementList(site).stream().filter(row->only.equals(row.get("id"))).findFirst().orElseThrow().get("audience_include_guests"));
+        }
+        assertThrows(BusinessException.class,()->service.save(null,null,new AnnouncementService.Edit(UUID.randomUUID(),"非法","正文","ALL",List.of(),true,true,true,"ONCE",List.of(),true)));
+    }
+
+    private UUID createGuestTestSite(UUID owner) {
+        UUID site=UUID.randomUUID();
+        jdbc.update("INSERT INTO subsites(id,owner_id,prefix,name) VALUES (?,?,'guest-test','游客分站')",site,owner);
+        jdbc.update("INSERT INTO subsite_allowed_levels(level_id) SELECT user_level_id FROM users WHERE id=?",owner);
+        return site;
     }
 
     private UUID notice(boolean messages, boolean popup, String frequency, String audience, List<UUID> levels, List<UUID> users) {

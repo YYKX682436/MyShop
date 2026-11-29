@@ -376,6 +376,7 @@ export interface SiteAnnouncement {
   unread?: boolean
   cursor?: string
   audience_type?: "ALL" | "LOGGED_IN" | "LEVELS" | "USERS"
+  audience_include_guests?: boolean
   audience_level_ids?: string[]
   audience_user_ids?: string[]
   show_in_messages?: boolean
@@ -393,6 +394,7 @@ export interface NotificationEdit {
   title: string | null
   body: string
   audienceType: "ALL" | "LOGGED_IN" | "LEVELS" | "USERS"
+  audienceIncludeGuests?: boolean
   audienceLevelIds: string[]
   audienceUserIds: string[]
   showInMessages: boolean
