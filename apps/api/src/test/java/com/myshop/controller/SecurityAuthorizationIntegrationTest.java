@@ -61,6 +61,49 @@ class SecurityAuthorizationIntegrationTest {
     @MockitoBean
     private com.myshop.service.impl.UserSecretPriceService secretPriceService;
 
+    @MockitoBean
+    private com.myshop.service.AnnouncementService announcements;
+
+    @Test
+    void notificationEditorCamelCaseFieldsReachTheSaveTransaction() throws Exception {
+        var key = java.util.UUID.randomUUID(); var target = java.util.UUID.randomUUID();
+        when(announcements.save(org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), any())).thenReturn(key);
+        mockMvc.perform(post("/api/admin/announcements").contextPath("/api")
+                        .with(user("admin").roles("ADMIN")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestKey\":\"" + key + "\",\"title\":\"title\",\"body\":\"body\","
+                                + "\"audienceType\":\"USERS\",\"audienceLevelIds\":[],\"audienceUserIds\":[\"" + target + "\"],"
+                                + "\"showInMessages\":false,\"showAsPopup\":true,\"popupFrequency\":\"DAILY\",\"publish\":true}"))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(announcements).save(org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.argThat(edit -> key.equals(edit.requestKey()) && "USERS".equals(edit.audienceType())
+                        && edit.audienceUserIds().equals(java.util.List.of(target)) && edit.audienceLevelIds().isEmpty()
+                        && Boolean.FALSE.equals(edit.showInMessages()) && Boolean.TRUE.equals(edit.showAsPopup())
+                        && "DAILY".equals(edit.popupFrequency()) && edit.publish()));
+    }
+
+    @Test
+    void guestPopupAndRefreshRequestsReachTheAudienceCheckedService() throws Exception {
+        String token = "isolated-guest-token";
+        var id = java.util.UUID.randomUUID();
+        when(announcements.popups(null, token, null)).thenReturn(java.util.List.of());
+        mockMvc.perform(get("/api/announcements/popups").contextPath("/api").header("X-Session-Token", token))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/announcements/" + id + "/popup-close").contextPath("/api")
+                        .header("X-Session-Token", token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":1,\"frequency\":\"ONCE\",\"period\":\"ONCE\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/announcements/refresh").contextPath("/api")
+                        .header("X-Session-Token", token).contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[]}"))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(announcements).closePopup(null, id, 1, "ONCE", "ONCE", token);
+        // Identity headers detect a stale viewer; they never grant authentication.
+        mockMvc.perform(get("/api/announcements/popups").contextPath("/api")
+                        .servletPath("/announcements/popups").header("X-Message-Viewer", "user:" + id))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/admin/announcements").contextPath("/api"))
+                .andExpect(status().isUnauthorized());
+    }
+
     @Autowired
     private RequestMappingHandlerMapping requestMappingHandlerMapping;
 

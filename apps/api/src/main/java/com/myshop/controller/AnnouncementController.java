@@ -19,6 +19,21 @@ public class AnnouncementController {
     public record Read(int version) {}
     public record Refresh(List<UUID> ids) {}
 
+    public record PopupClose(int version, String frequency, String period) {}
+
+    @GetMapping("/popups")
+    public ResponseEntity<ApiResponse<?>> popups(@RequestParam(required = false) UUID id, @RequestHeader(value = "X-Session-Token", required = false) String token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
+                .body(ApiResponse.success(announcements.popups(SiteRequestContext.getSiteId(), token, id)));
+    }
+
+    @PostMapping("/{id}/popup-close")
+    public ApiResponse<Void> closePopup(@PathVariable UUID id, @RequestBody PopupClose request,
+                                        @RequestHeader(value = "X-Session-Token", required = false) String token) {
+        announcements.closePopup(SiteRequestContext.getSiteId(), id, request.version(), request.frequency(), request.period(), token);
+        return ApiResponse.success();
+    }
+
     @GetMapping("/summary")
     public ResponseEntity<ApiResponse<?>> summary(@RequestHeader(value = "X-Session-Token", required = false) String token) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())

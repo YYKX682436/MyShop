@@ -57,7 +57,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/app-shell/resolve").permitAll()
                         .requestMatchers(HttpMethod.GET, "/products/**", "/categories", "/site/config", "/subsite/current", "/payment-channels", "/payment-providers").permitAll()
                         .requestMatchers(HttpMethod.GET, "/announcements", "/announcements/*").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/announcements/*/read", "/announcements/read-all").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/announcements/*/read", "/announcements/read-all", "/announcements/refresh", "/announcements/*/popup-close").permitAll()
                         .requestMatchers(HttpMethod.GET, "/support/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/support/conversations/send", "/support/conversations/*/read", "/support/conversations/*/after-sale-reply").permitAll()
                         .requestMatchers(HttpMethod.GET, "/orders/*", "/orders/*/export").permitAll()
