@@ -1,6 +1,6 @@
 # MyShop Android · 第三阶段 P4/P5
 
-正式包 `aikayun.muchen.shop`，艾卡云 `1.0.1 (7)`。最低 **Android 12 / API 31**（第一阶段是 API 26）；targetSdk 保持 36，compileSdk 37。
+正式包 `aikayun.muchen.shop`，艾卡云 `1.0.1 (8)`。最低 **Android 12 / API 31**（第一阶段是 API 26）；targetSdk 保持 36，compileSdk 37。
 
 保留 P2/P3/P6/P7 顶栏、玻璃、品牌、键盘和电脑模式。本轮接入 P4 原生文字选择及图片保存/分享，P5 系统单/多文件选择、普通 HTTPS 下载、卡密和私有附件交接。支付、定位、相机、录音和更新中心继续延期。
 
@@ -52,7 +52,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 python3 apps/android/scripts/build-release.py
 ```
 
-沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-7-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
+沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-8-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
 
 ```sh
 apps/android/gradlew -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
@@ -88,3 +88,5 @@ debug 使用独立 `aikayun.muchen.shop.phase1test`，fixture Activity 和实际
 DEBUG 包另有受 DUMP 权限保护的时间线导出器，以及只连接本机隔离后端、加载真实构建底栏的 DesktopTouchFixtureActivity。DEBUG A/B 仅暂停新的软件采样并保留已有图像，不改变 UA、布局或输入；正式包不包含这些入口。网页触屏拖动容差按真实 visualViewport.scale 冻结换算，起点取实际按下位置；底栏目标提交即结束 pending intent。viewport 脚本在同一 MutationObserver 检查点同步 React/Next 管理的 meta 内容，不删除其节点，不留一帧默认 device-width 导致的桌面缩放跳变。玻璃 Canvas/FBO 的 DPR 跟随实际屏幕显示比例，普通手机布局保持原分辨率。
 
 2026-11-29 小修：输入页去掉外层卡片/边框/阴影；菜单关闭即移除旧弹层以避免快速连点被拦截。此轮按要求只构建签名安装，不运行功能测试，由用户验收。
+
+发布前小优化（versionCode 8）：Cookie 持久化在独立后台线程按顺序执行，页面放行与退后台不再等待同步写盘，销毁时排空已提交任务；文件操作目录在其后台工作线程首次使用时初始化。保留 WebView/Cookie/绑定数据及原缓存容量与回收策略。未对启动耗时作量化承诺。
