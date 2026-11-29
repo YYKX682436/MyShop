@@ -49,6 +49,21 @@ public class MediaAssetRegistry {
     public record VideoReuse(UUID assetId, String storagePath) { }
     public record VideoCompletion(UUID assetId, String storagePath, boolean reused) { }
 
+    public String publicUrl(UUID id, String fallback) {
+        var aliases = jdbc.query("""
+                SELECT p.filename FROM media_public_aliases p JOIN media_assets a ON a.id=p.asset_id
+                WHERE a.id=? AND p.storage_path=coalesce(a.display_path,a.storage_path)
+                  AND a.scope='SHARED' AND a.owner_user_id IS NULL
+                  AND a.deleted_at IS NULL AND a.processing_status='READY'
+                """, (rs, n) -> rs.getString(1), id);
+        return aliases.isEmpty() ? fallback : aliasUrl(aliases.getFirst());
+    }
+
+    public static String aliasUrl(String filename) {
+        return filename == null ? null : "/" + org.springframework.web.util.UriUtils.encodePathSegment(
+                filename, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     @Transactional(readOnly = true)
     public Optional<VideoReuse> findReadyVideoForReuse(UUID assetId) {
         if (assetId == null) return Optional.empty();

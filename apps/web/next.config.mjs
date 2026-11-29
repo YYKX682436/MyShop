@@ -32,6 +32,10 @@ const nextConfig = {
     const backendUrl = process.env.BACKEND_URL || "http://localhost:8083"
     return [
       {
+        source: "/:filename([A-Za-z0-9一-龥%][A-Za-z0-9一-龥 _%-]*\\.(?:jpg|jpeg|png|gif|webp|bmp|avif|heic|heif|mp4|webm|mov))",
+        destination: `${backendUrl}/api/uploads/public/:filename`,
+      },
+      {
         source: "/api/:path*",
         destination: `${backendUrl}/api/:path*`,
       },

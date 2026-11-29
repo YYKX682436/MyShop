@@ -31,6 +31,7 @@ public class ManagedMediaReferences {
     private final JdbcTemplate jdbc;
     private final String prefix;
     private final URI site;
+    private volatile boolean aliasSchemaReady;
 
     public ManagedMediaReferences(JdbcTemplate jdbc,
             @Value("${upload.url-prefix:/api/uploads}") String prefix,
@@ -128,7 +129,22 @@ public class ManagedMediaReferences {
                         || uri.getUserInfo() != null || !isSiteHost(uri.getHost()) || !compatiblePort(uri)) return null;
             } else if (uri.getRawAuthority() != null) return null;
             String path = uri.getPath();
-            if (path == null || !path.startsWith(prefix)) return null;
+            if (path == null) return null;
+            if (path.matches("/[A-Za-z0-9一-龥][A-Za-z0-9一-龥 _-]*\\.(jpg|jpeg|png|gif|webp|bmp|avif|heic|heif|mp4|webm|mov)")) {
+                // The V63 staged indexer also uses this parser, before V72 exists.
+                if (!aliasSchemaReady) {
+                    aliasSchemaReady = Boolean.TRUE.equals(jdbc.queryForObject("""
+                            SELECT EXISTS(SELECT 1 FROM information_schema.tables
+                            WHERE table_schema=current_schema() AND lower(table_name)='media_public_aliases')
+                            """, Boolean.class));
+                    if (!aliasSchemaReady) return null;
+                }
+                // Resolve to the pinned physical variant so all existing reference locks apply.
+                var matches = jdbc.query("SELECT storage_path FROM media_public_aliases WHERE filename=? AND asset_id IS NOT NULL",
+                        (rs, n) -> rs.getString(1), path.substring(1));
+                return matches.size() == 1 ? matches.getFirst() : null;
+            }
+            if (!path.startsWith(prefix)) return null;
             String relative = path.substring(prefix.length());
             if (relative.isBlank() || relative.indexOf('\\') >= 0) return null;
             for (String part : relative.split("/", -1))

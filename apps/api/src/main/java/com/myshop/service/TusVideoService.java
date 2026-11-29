@@ -376,9 +376,9 @@ public class TusVideoService {
             if (target == null) return new Status(session.id(), "FAILED", session.originalName(), session.declaredSize(),
                     "复用的原视频已被删除，请重新上传", null, maxChunkBytes, true);
             return new Status(target.assetId(), "READY", session.originalName(), session.declaredSize(),
-                    null, "/api/uploads/" + target.storagePath(), maxChunkBytes, true);
+                    null, assets.publicUrl(target.assetId(), "/api/uploads/" + target.storagePath()), maxChunkBytes, true);
         }
-        String url = "READY".equals(session.status()) ? "/api/uploads/videos/" + session.id() + ".mp4" : null;
+        String url = "READY".equals(session.status()) ? assets.publicUrl(session.id(), "/api/uploads/videos/" + session.id() + ".mp4") : null;
         return new Status(session.id(), session.status(), session.originalName(), session.declaredSize(), session.processingError(), url, maxChunkBytes, false);
     }
 

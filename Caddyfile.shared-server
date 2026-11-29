@@ -23,11 +23,27 @@
     @https header X-Forwarded-Proto https
     header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
-    # Keep /api intact for Spring, including payment callbacks and uploads.
-    reverse_proxy /api/* api:8083 {
-        header_up X-Real-IP {client_ip}
-        header_up X-Forwarded-For {client_ip}
+    # Only registered single-level media filenames enter the alias resolver.
+    @publicMedia {
+        method GET HEAD
+        path_regexp publicMedia "^/[A-Za-z0-9一-龥][A-Za-z0-9一-龥 _-]*[.](jpg|jpeg|png|gif|webp|bmp|avif|heic|heif|mp4|webm|mov)$"
+    }
+    handle @publicMedia {
+        rewrite * /api/uploads/public{uri}
+        reverse_proxy api:8083 {
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
+        }
     }
 
-    reverse_proxy web:3000
+    # Keep /api intact for Spring, including payment callbacks and uploads.
+    handle /api/* {
+        reverse_proxy /api/* api:8083 {
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
+        }
+    }
+    handle {
+        reverse_proxy web:3000
+    }
 }

@@ -21,6 +21,7 @@ public class TestMediaSchemaConfiguration {
                   upload_uri VARCHAR, declared_size_bytes BIGINT, processing_error VARCHAR, processing_reason VARCHAR, deleted_at TIMESTAMP, cleanup_error VARCHAR,
                   upload_cleanup_error VARCHAR, reused_asset_id UUID)
                 """);
+        jdbc.execute("CREATE TABLE IF NOT EXISTS media_public_aliases(filename VARCHAR PRIMARY KEY,asset_id UUID,storage_path VARCHAR)");
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS media_references(asset_id UUID NOT NULL, owner_type VARCHAR NOT NULL,
                   owner_id UUID NOT NULL, field VARCHAR NOT NULL, PRIMARY KEY(asset_id,owner_type,owner_id,field))

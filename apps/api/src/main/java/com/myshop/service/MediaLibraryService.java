@@ -60,6 +60,9 @@ public class MediaLibraryService {
                 SELECT a.id,a.original_filename,a.storage_path,a.display_path,a.thumbnail_path,a.clear_path,a.mime_type,
                   a.media_type,a.size_bytes,a.original_size_bytes,a.thumbnail_size_bytes,a.clear_size_bytes,a.width,a.height,
                   a.duration_ms,a.created_at,a.processing_status,a.deleted_at,a.cleanup_error,a.upload_cleanup_error,a.processing_error,a.processing_reason,a.scope,a.reused_asset_id,
+                  (SELECT p.filename FROM media_public_aliases p WHERE p.asset_id=a.id
+                    AND p.storage_path=coalesce(a.display_path,a.storage_path) AND a.scope='SHARED'
+                    AND a.owner_user_id IS NULL AND a.deleted_at IS NULL AND a.processing_status='READY') AS public_filename,
                   (SELECT string_agg(DISTINCT r.owner_type,',') FROM media_references r WHERE r.asset_id=a.id) AS uses
                 FROM media_assets a
                 """ + where + " ORDER BY " + column + " " + order + ",a.id " + order + " LIMIT ? OFFSET ?";
@@ -85,7 +88,7 @@ public class MediaLibraryService {
                     rs.getObject("thumbnail_size_bytes", Long.class), rs.getObject("clear_size_bytes", Long.class),
                     rs.getObject("width", Integer.class), rs.getObject("height", Integer.class), rs.getObject("duration_ms", Long.class),
                     rs.getString("cleanup_error"), rs.getString("upload_cleanup_error"), rs.getString("processing_error"), rs.getString("processing_reason"), rs.getString("scope").toLowerCase(Locale.ROOT),
-                    rs.getObject("reused_asset_id", UUID.class));
+                    rs.getObject("reused_asset_id", UUID.class), MediaAssetRegistry.aliasUrl(rs.getString("public_filename")));
         }, args.toArray());
         return new MediaPage(items, total, page, pageSize);
     }
@@ -94,6 +97,6 @@ public class MediaLibraryService {
     public record MediaItem(UUID id, String name, String url, long size, String format, long uploadedAt,
                             String type, List<String> usage, String status, String thumbnailUrl, String clearUrl,
                             Long originalSize, Long thumbnailSize, Long clearSize, Integer width, Integer height,
-                            Long durationMs, String cleanupError, String uploadCleanupError, String processingError, String processingReason, String scope, UUID reusedAssetId) { }
+                            Long durationMs, String cleanupError, String uploadCleanupError, String processingError, String processingReason, String scope, UUID reusedAssetId, String publicUrl) { }
     public record MediaPage(List<MediaItem> items, long total, int page, int pageSize) { }
 }
