@@ -4,6 +4,7 @@ import React, { useRef } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Wrench } from "lucide-react"
+import { AnnouncementPopup } from "@/components/store/announcement-popup"
 import { VisitTracker } from "@/components/store/visit-tracker"
 import { MessageSummaryProvider } from "@/components/store/message-summary"
 import { StoreBottomNavigation } from "@/components/store/liquid-tabs/store-bottom-navigation"
@@ -75,6 +76,6 @@ export function StoreShellClient({ children }: { children: React.ReactNode }) {
       >
         {children}
       </main>
-    </div><StoreBottomNavigation sourceRef={shellRef} /></MessageSummaryProvider>
+    </div><AnnouncementPopup enabled={configReady && authLoaded && !isMaintenance} /><StoreBottomNavigation sourceRef={shellRef} /></MessageSummaryProvider>
   )
 }

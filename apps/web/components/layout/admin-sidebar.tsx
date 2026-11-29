@@ -72,9 +72,14 @@ const navGroups: AdminNavGroup[] = [
     labelKey: "admin.navTransactions",
     items: [
       { labelKey: "admin.orders", href: "/admin/orders", icon: ClipboardList, attention: "orders" },
+      { labelKey: "admin.payment", href: "/admin/payment-channels", icon: CreditCard },
+    ],
+  },
+  {
+    labelKey: "admin.navMessages",
+    items: [
       { labelKey: "admin.supportMessages", href: "/admin/support", icon: MessageCircle, attention: "support" },
       { labelKey: "admin.notifications", href: "/admin/notifications", icon: Bell },
-      { labelKey: "admin.payment", href: "/admin/payment-channels", icon: CreditCard },
     ],
   },
   {

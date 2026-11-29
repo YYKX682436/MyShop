@@ -17,6 +17,9 @@ import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -44,8 +47,17 @@ public class AnnouncementService {
     @org.springframework.beans.factory.annotation.Autowired
     public void setManagedMedia(ManagedMediaReferences managedMedia) { this.managedMedia = managedMedia; }
 
+    private Clock clock = Clock.system(ZoneId.of("Asia/Shanghai"));
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setClock(Clock clock) { this.clock = clock; }
+
     public record Edit(UUID requestKey, String title, String body, String audienceType,
-                       List<UUID> audienceLevelIds, boolean publish) {
+                       List<UUID> audienceLevelIds, boolean publish, Boolean showInMessages,
+                       Boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds) {
+        public Edit(UUID requestKey, String title, String body, String audienceType,
+                    List<UUID> audienceLevelIds, boolean publish) {
+            this(requestKey, title, body, audienceType, audienceLevelIds, publish, true, false, "ONCE", List.of());
+        }
         public Edit(String title, String body) {
             this(UUID.randomUUID(), title, body, "ALL", List.of(), false);
         }
@@ -81,7 +93,7 @@ public class AnnouncementService {
                        (a.published_at IS NOT NULL AND coalesce(r.read_version,0)<a.publish_version) AS unread
                 FROM site_announcements a LEFT JOIN site_announcement_reads r
                   ON r.announcement_id=a.id AND """ + " " + readCondition + "\n" + """
-                WHERE a.site_scope=""" + SITE_SCOPE + " AND a.status='PUBLISHED' AND " + visibility + cursorCondition + "\n"
+                WHERE a.site_scope=""" + SITE_SCOPE + " AND a.status='PUBLISHED' AND a.show_in_messages AND " + visibility + cursorCondition + "\n"
                 + "ORDER BY a.published_at DESC NULLS LAST,a.id DESC LIMIT ?",
                 (rs, n) -> {
                     Map<String, Object> row = announcement(rs);
@@ -100,7 +112,7 @@ public class AnnouncementService {
             String anchorVisibility = visibilityClause(identity, anchorArgs);
             List<Map<String, Object>> unreadAnchor = jdbc.query("SELECT a.id,a.published_at FROM site_announcements a "
                             + "LEFT JOIN site_announcement_reads r ON r.announcement_id=a.id AND " + anchorReceipt
-                            + " WHERE a.site_scope=" + SITE_SCOPE + " AND a.status='PUBLISHED' AND a.published_at IS NOT NULL "
+                            + " WHERE a.site_scope=" + SITE_SCOPE + " AND a.status='PUBLISHED' AND a.show_in_messages AND a.published_at IS NOT NULL "
                             + "AND coalesce(r.read_version,0)<a.publish_version AND " + anchorVisibility
                             + " ORDER BY a.published_at,a.id LIMIT 1",
                     (rs, n) -> Map.<String, Object>of("id", rs.getObject("id", UUID.class),
@@ -134,7 +146,7 @@ public class AnnouncementService {
         String visibility = visibilityClause(identity, args);
         Long unread = jdbc.queryForObject("SELECT count(*) FROM site_announcements a LEFT JOIN site_announcement_reads r "
                 + "ON r.announcement_id=a.id AND " + receipt + " WHERE a.site_scope=" + SITE_SCOPE
-                + " AND a.status='PUBLISHED' AND a.published_at IS NOT NULL AND coalesce(r.read_version,0)<a.publish_version AND " + visibility,
+                + " AND a.status='PUBLISHED' AND a.show_in_messages AND a.published_at IS NOT NULL AND coalesce(r.read_version,0)<a.publish_version AND " + visibility,
                 Long.class, args.toArray());
 
         List<Object> latestArgs = new ArrayList<>();
@@ -142,7 +154,7 @@ public class AnnouncementService {
         String latestVisibility = visibilityClause(identity, latestArgs);
         var latest = jdbc.query("SELECT a.id,a.title,left(a.body,160) AS body,a.published_at "
                         + "FROM site_announcements a WHERE a.site_scope=" + SITE_SCOPE
-                        + " AND a.status='PUBLISHED' AND " + latestVisibility
+                        + " AND a.status='PUBLISHED' AND a.show_in_messages AND " + latestVisibility
                         + " ORDER BY a.published_at DESC NULLS LAST,a.id DESC LIMIT 1",
                 (rs, n) -> {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -167,7 +179,7 @@ public class AnnouncementService {
                         + "(a.published_at IS NOT NULL AND coalesce(r.read_version,0)<a.publish_version) AS unread "
                         + "FROM site_announcements a LEFT JOIN site_announcement_reads r "
                         + "ON r.announcement_id=a.id AND " + receipt + " WHERE a.id=? AND a.site_scope=" + SITE_SCOPE
-                        + " AND a.status='PUBLISHED' AND " + visibility,
+                        + " AND a.status='PUBLISHED' AND a.show_in_messages AND " + visibility,
                 (rs, n) -> {
                     Map<String, Object> row = announcement(rs);
                     row.put("cursor", encodeCursor(timestamp(rs, "published_at"), rs.getObject("id", UUID.class)));
@@ -194,7 +206,7 @@ public class AnnouncementService {
                         + "FROM site_announcements a LEFT JOIN site_announcement_reads r "
                         + "ON r.announcement_id=a.id AND " + receipt
                         + " WHERE a.id=ANY(?::uuid[]) AND a.site_scope=" + SITE_SCOPE
-                        + " AND a.status='PUBLISHED' AND " + visibility
+                        + " AND a.status='PUBLISHED' AND a.show_in_messages AND " + visibility
                         + " ORDER BY a.published_at DESC NULLS LAST,a.id DESC",
                 (rs, n) -> {
                     Map<String, Object> row = announcement(rs);
@@ -209,7 +221,7 @@ public class AnnouncementService {
         List<Object> args = new ArrayList<>(); args.add(id); args.add(siteId);
         String visibility = visibilityClause(identity, args);
         var rows = jdbc.query("SELECT a.publish_version FROM site_announcements a WHERE a.id=? AND a.site_scope="
-                        + SITE_SCOPE + " AND a.status='PUBLISHED' AND " + visibility,
+                        + SITE_SCOPE + " AND a.status='PUBLISHED' AND a.show_in_messages AND " + visibility,
                 (rs, n) -> rs.getInt(1), args.toArray());
         if (rows.isEmpty()) throw notFound();
         if (version < 1 || version > rows.getFirst()) throw bad("通知版本无效");
@@ -230,7 +242,7 @@ public class AnnouncementService {
                 INSERT INTO site_announcement_reads(announcement_id, OWNER_COLUMN, read_version)
                 SELECT a.id, ?, a.publish_version FROM site_announcements a
                 WHERE a.site_scope=COALESCE(?::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
-                  AND a.status='PUBLISHED' AND """.replace("OWNER_COLUMN", ownerColumn) + visibility + "\n"
+                  AND a.status='PUBLISHED' AND a.show_in_messages AND """.replace("OWNER_COLUMN", ownerColumn) + " " + visibility + "\n"
                 + "ON CONFLICT (announcement_id," + ownerColumn + ") "
                 + (identity.userId() != null ? "WHERE user_id IS NOT NULL " : "WHERE guest_token_hash IS NOT NULL ")
                 + "DO UPDATE SET read_version=greatest(site_announcement_reads.read_version,excluded.read_version), "
@@ -238,6 +250,54 @@ public class AnnouncementService {
                 + "ELSE site_announcement_reads.read_at END RETURNING announcement_id,read_version",
                 (rs, n) -> Map.<String, Object>of("id", rs.getObject("announcement_id", UUID.class),
                         "version", rs.getInt("read_version")), args.toArray());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> popups(UUID siteId, String token) { return popups(siteId, token, null); }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> popups(UUID siteId, String token, UUID id) {
+        Identity identity = identity(token, true);
+        List<Object> args = new ArrayList<>();
+        String receipt = receiptJoin(identity, args);
+        args.add(LocalDate.now(clock).toString());
+        args.add(siteId);
+        String visibility = visibilityClause(identity, args);
+        if (id != null) args.add(id);
+        return jdbc.query("SELECT a.id,a.title,a.body,a.status,a.published_at,a.publish_version,a.popup_frequency "
+                        + "FROM site_announcements a LEFT JOIN site_announcement_popup_receipts r ON r.announcement_id=a.id "
+                        + "AND " + receipt + " AND r.publish_version=a.publish_version AND r.period=CASE "
+                        + "WHEN a.popup_frequency='ONCE' THEN 'ONCE' ELSE ? END "
+                        + "WHERE a.site_scope=" + SITE_SCOPE + " AND a.status='PUBLISHED' AND a.show_as_popup AND "
+                        + visibility + (id == null ? "" : " AND a.id=?") + " AND (a.popup_frequency='SESSION' OR r.announcement_id IS NULL) "
+                        + "ORDER BY a.published_at DESC NULLS LAST,a.id DESC",
+                (rs, n) -> {
+                    Map<String, Object> row = announcement(rs);
+                    String frequency = rs.getString("popup_frequency");
+                    row.put("popup_frequency", frequency);
+                    row.put("popup_period", popupPeriod(frequency));
+                    return row;
+                }, args.toArray());
+    }
+
+    @Transactional
+    public void closePopup(UUID siteId, UUID id, int version, String frequency, String period, String token) {
+        Identity identity = identity(token, true);
+        List<Object> args = new ArrayList<>(); args.add(id); args.add(siteId);
+        String visibility = visibilityClause(identity, args);
+        var rows = jdbc.query("SELECT a.publish_version,a.popup_frequency FROM site_announcements a WHERE a.id=? "
+                        + "AND a.site_scope=" + SITE_SCOPE + " AND a.status='PUBLISHED' AND a.show_as_popup AND " + visibility + " FOR SHARE",
+                (rs, n) -> Map.entry(rs.getInt("publish_version"), rs.getString("popup_frequency")), args.toArray());
+        if (rows.isEmpty()) throw notFound();
+        if (version != rows.getFirst().getKey() || !rows.getFirst().getValue().equals(frequency)
+                || !popupPeriod(frequency).equals(period)) throw bad("弹窗状态已变化，请刷新后重试");
+        if ("SESSION".equals(frequency)) return;
+        jdbc.update("INSERT INTO site_announcement_popup_receipts(announcement_id,user_id,guest_token_hash,publish_version,period) "
+                + "VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING", id, identity.userId(), identity.guestHash(), version, period);
+    }
+
+    private String popupPeriod(String frequency) {
+        return "DAILY".equals(frequency) ? LocalDate.now(clock).toString() : frequency;
     }
 
     public UUID managementSite(boolean main) {
@@ -252,7 +312,7 @@ public class AnnouncementService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> managementData(UUID siteId) {
-        List<Map<String, Object>> announcements = jdbc.query("SELECT id,title,body,status,published_at,publish_version,audience_type,audience_level_ids "
+        List<Map<String, Object>> announcements = jdbc.query("SELECT id,title,body,status,published_at,publish_version,audience_type,audience_level_ids,audience_user_ids,show_in_messages,show_as_popup,popup_frequency "
                         + "FROM site_announcements WHERE site_scope=" + SITE_SCOPE + " ORDER BY created_at DESC,id DESC",
                 (rs, n) -> announcement(rs), siteId);
         List<Map<String, Object>> levels = jdbc.query("SELECT level.id,level.name FROM user_levels level "
@@ -267,6 +327,7 @@ public class AnnouncementService {
     public UUID save(UUID siteId, UUID id, Edit edit) {
         Normalized normalized = validate(edit);
         validateAudienceLevels(siteId, normalized.audienceType(), normalized.audienceLevelIds());
+        validateAudienceUsers(siteId, normalized.audienceType(), normalized.audienceUserIds());
         byte[] fingerprint = fingerprint(normalized);
         if (id == null) {
             if (edit.requestKey() == null) throw bad("缺少通知请求标识");
@@ -274,10 +335,11 @@ public class AnnouncementService {
             var references = mediaAssets == null ? null : mediaAssets.lockAnnouncement(normalized.body());
             validateAudienceMedia(normalized, references);
             int inserted = jdbc.update("""
-                    INSERT INTO site_announcements(id,site_id,title,body,status,audience_type,audience_level_ids,create_key,create_fingerprint)
-                    VALUES (?,?,?,?,'DRAFT',?,?::uuid[],?,?) ON CONFLICT DO NOTHING
+                    INSERT INTO site_announcements(id,site_id,title,body,status,audience_type,audience_level_ids,create_key,create_fingerprint,show_in_messages,show_as_popup,popup_frequency,audience_user_ids)
+                    VALUES (?,?,?,?,'DRAFT',?,?::uuid[],?,?,?,?,?,?::uuid[]) ON CONFLICT DO NOTHING
                     """, newId, siteId, normalized.title(), normalized.body(), normalized.audienceType(),
-                    arrayValue(normalized.audienceLevelIds()), edit.requestKey(), fingerprint);
+                    arrayValue(normalized.audienceLevelIds()), edit.requestKey(), fingerprint, normalized.showInMessages(),
+                    normalized.showAsPopup(), normalized.popupFrequency(), arrayValue(normalized.audienceUserIds()));
             if (inserted == 0) {
                 var prior = jdbc.query("SELECT id,create_fingerprint FROM site_announcements WHERE site_scope=" + SITE_SCOPE + " AND create_key=?",
                         (rs, n) -> Map.entry(rs.getObject("id", UUID.class), rs.getBytes("create_fingerprint")), siteId, edit.requestKey());
@@ -299,10 +361,11 @@ public class AnnouncementService {
             mediaAssets.verifyHistoricalAnnouncementAvatarReferences(old.getFirst(), references);
         }
         if (jdbc.update("""
-                UPDATE site_announcements SET title=?,body=?,audience_type=?,audience_level_ids=?::uuid[],updated_at=CURRENT_TIMESTAMP
+                UPDATE site_announcements SET title=?,body=?,audience_type=?,audience_level_ids=?::uuid[],show_in_messages=?,show_as_popup=?,popup_frequency=?,audience_user_ids=?::uuid[],updated_at=CURRENT_TIMESTAMP
                 WHERE id=? AND site_scope=
                 """ + SITE_SCOPE, normalized.title(), normalized.body(), normalized.audienceType(),
-                arrayValue(normalized.audienceLevelIds()), id, siteId) != 1)
+                arrayValue(normalized.audienceLevelIds()), normalized.showInMessages(), normalized.showAsPopup(),
+                normalized.popupFrequency(), arrayValue(normalized.audienceUserIds()), id, siteId) != 1)
             throw notFound();
         if (mediaAssets != null) mediaAssets.replaceReferences("ANNOUNCEMENT", id, references, "body");
         if (edit.publish()) publishDraft(siteId, id);
@@ -354,14 +417,14 @@ public class AnnouncementService {
     }
 
     private void validateAudienceMedia(Normalized normalized, MediaAssetRegistry.LockedReferences references) {
-        if (!"LEVELS".equals(normalized.audienceType())) return;
+        if ("ALL".equals(normalized.audienceType())) return;
         if (managedMedia == null) {
-            if (normalized.body().contains("/api/uploads/")) throw bad("等级通知不能引用公开上传图片");
+            if (normalized.body().contains("/api/uploads/")) throw bad("受限通知不能引用公开上传图片");
             return;
         }
         Set<String> paths = managedMedia.markdown(normalized.body());
         if (paths.isEmpty()) return;
-        if (references == null) throw bad("等级通知不能引用公开上传图片");
+        if (references == null) throw bad("受限通知不能引用公开上传图片");
         for (String path : paths) {
             Boolean isPublicProductAsset = jdbc.queryForObject("""
                     SELECT EXISTS(SELECT 1 FROM media_assets asset JOIN media_references product_ref
@@ -370,16 +433,28 @@ public class AnnouncementService {
                       AND asset.processing_status='READY' AND asset.deleted_at IS NULL)
                     """, Boolean.class, path);
             if (!Boolean.TRUE.equals(isPublicProductAsset))
-                throw bad("等级通知的图片必须来自商品素材；新上传图片是公开资源，请改用站外图片链接");
+                throw bad("受限通知的图片必须来自商品素材；新上传图片是公开资源，请改用站外图片链接");
         }
+    }
+
+    private void validateAudienceUsers(UUID siteId, String type, List<UUID> ids) {
+        if (!"USERS".equals(type)) return;
+        if (siteId != null) throw forbidden();
+        Long valid = jdbc.queryForObject("SELECT count(*) FROM users WHERE id=ANY(?::uuid[]) AND role='USER' AND is_deleted=0",
+                Long.class, arrayValue(ids));
+        if (valid == null || valid != ids.size()) throw bad("所选用户无效或已停用");
     }
 
     private static String visibilityClause(Identity identity, List<Object> args) {
         if (identity == null || identity.userId() == null) return "a.audience_type='ALL'";
         args.add(identity.userId());
-        return "(a.audience_type='ALL' OR (a.audience_type='LEVELS' AND EXISTS ("
-                + "SELECT 1 FROM users audience_user JOIN user_levels audience_level ON audience_level.id=audience_user.user_level_id "
-                + "WHERE audience_user.id=? AND audience_level.enabled AND audience_level.id=ANY(a.audience_level_ids))))";
+        return "(a.audience_type='ALL' OR EXISTS (SELECT 1 FROM users audience_user "
+                + "WHERE audience_user.id=? AND audience_user.is_deleted=0 AND (a.audience_type='LOGGED_IN' "
+                + "OR (a.audience_type='USERS' AND audience_user.id=ANY(a.audience_user_ids)) "
+                + "OR (a.audience_type='LEVELS' AND EXISTS (SELECT 1 FROM user_levels audience_level "
+                + "WHERE audience_level.id=audience_user.user_level_id AND audience_level.enabled "
+                + "AND audience_level.id=ANY(a.audience_level_ids) AND (a.site_id IS NULL OR EXISTS "
+                + "(SELECT 1 FROM subsite_allowed_levels allowed WHERE allowed.level_id=audience_level.id)))))))";
     }
 
     private static String receiptJoin(Identity identity, List<Object> args) {
@@ -429,6 +504,11 @@ public class AnnouncementService {
             List<UUID> ids = new ArrayList<>();
             if (value != null) for (Object raw : (Object[]) value.getArray()) ids.add(raw instanceof UUID uuid ? uuid : UUID.fromString(raw.toString()));
             result.put("audience_level_ids", ids);
+            Array users = rs.getArray("audience_user_ids");
+            result.put("audience_user_ids", users == null ? List.of() : java.util.Arrays.asList((Object[]) users.getArray()));
+            result.put("show_in_messages", rs.getBoolean("show_in_messages"));
+            result.put("show_as_popup", rs.getBoolean("show_as_popup"));
+            result.put("popup_frequency", rs.getString("popup_frequency"));
         } catch (SQLException ignored) { /* Public responses intentionally omit audience membership. */ }
         return result;
     }
@@ -439,7 +519,8 @@ public class AnnouncementService {
     }
 
     private record Normalized(UUID requestKey, String title, String body, String audienceType,
-                              List<UUID> audienceLevelIds, boolean publish) {}
+                              List<UUID> audienceLevelIds, boolean publish, boolean showInMessages,
+                              boolean showAsPopup, String popupFrequency, List<UUID> audienceUserIds) {}
 
     private static Normalized validate(Edit edit) {
         if (edit == null || edit.body() == null || edit.body().isBlank() || edit.body().length() > 100_000)
@@ -448,17 +529,29 @@ public class AnnouncementService {
         if (title != null && title.length() > 200) throw bad("通知标题不能超过 200 个字符");
         String type = edit.audienceType() == null ? "ALL" : edit.audienceType().trim().toUpperCase();
         List<UUID> ids = edit.audienceLevelIds() == null ? List.of() : new ArrayList<>(edit.audienceLevelIds());
-        if (!Set.of("ALL", "LEVELS").contains(type)) throw bad("通知范围无效");
-        if (ids.stream().anyMatch(java.util.Objects::isNull) || new HashSet<>(ids).size() != ids.size()) throw bad("通知等级无效");
-        if (("ALL".equals(type) && !ids.isEmpty()) || ("LEVELS".equals(type) && ids.isEmpty())) throw bad("指定等级通知不能为空");
+        if (!Set.of("ALL", "LOGGED_IN", "LEVELS", "USERS").contains(type)) throw bad("通知范围无效");
+        List<UUID> users = edit.audienceUserIds() == null ? List.of() : new ArrayList<>(edit.audienceUserIds());
+        for (List<UUID> values : List.of(ids, users)) {
+            if (values.size() > 500 || values.stream().anyMatch(java.util.Objects::isNull)
+                    || new HashSet<>(values).size() != values.size()) throw bad("通知范围无效");
+        }
+        if (("LEVELS".equals(type) != !ids.isEmpty()) || ("USERS".equals(type) != !users.isEmpty())) throw bad("请选择对应的通知范围");
         ids = ids.stream().sorted(Comparator.comparing(UUID::toString)).toList();
-        return new Normalized(edit.requestKey(), title, edit.body(), type, ids, edit.publish());
+        users = users.stream().sorted(Comparator.comparing(UUID::toString)).toList();
+        boolean messages = edit.showInMessages() == null || edit.showInMessages();
+        boolean popup = Boolean.TRUE.equals(edit.showAsPopup());
+        if (!messages && !popup) throw bad("请选择至少一种展示方式");
+        String frequency = edit.popupFrequency() == null ? "ONCE" : edit.popupFrequency();
+        if (!Set.of("ONCE", "SESSION", "DAILY").contains(frequency)) throw bad("弹窗频率无效");
+        return new Normalized(edit.requestKey(), title, edit.body(), type, ids, edit.publish(), messages, popup, frequency, users);
     }
 
     private static byte[] fingerprint(Normalized edit) {
         try {
             String value = String.join("\u0000", edit.title() == null ? "" : edit.title(), edit.body(), edit.audienceType(),
-                    String.join(",", edit.audienceLevelIds().stream().map(UUID::toString).toList()), Boolean.toString(edit.publish()));
+                    String.join(",", edit.audienceLevelIds().stream().map(UUID::toString).toList()), Boolean.toString(edit.publish()), Boolean.toString(edit.showInMessages()),
+                    Boolean.toString(edit.showAsPopup()), edit.popupFrequency(),
+                    String.join(",", edit.audienceUserIds().stream().map(UUID::toString).toList()));
             return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }

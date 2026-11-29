@@ -375,8 +375,13 @@ export interface SiteAnnouncement {
   publish_version: number
   unread?: boolean
   cursor?: string
-  audience_type?: "ALL" | "LEVELS"
+  audience_type?: "ALL" | "LOGGED_IN" | "LEVELS" | "USERS"
   audience_level_ids?: string[]
+  audience_user_ids?: string[]
+  show_in_messages?: boolean
+  show_as_popup?: boolean
+  popup_frequency?: "ONCE" | "SESSION" | "DAILY"
+  popup_period?: string
 }
 
 export interface NotificationLevel { id: string; name: string }
@@ -387,12 +392,20 @@ export interface NotificationEdit {
   requestKey?: string
   title: string | null
   body: string
-  audienceType: "ALL" | "LEVELS"
+  audienceType: "ALL" | "LOGGED_IN" | "LEVELS" | "USERS"
   audienceLevelIds: string[]
+  audienceUserIds: string[]
+  showInMessages: boolean
+  showAsPopup: boolean
+  popupFrequency: "ONCE" | "SESSION" | "DAILY"
   publish: boolean
 }
 
 export const announcementApi = {
+  popups: (signal?: AbortSignal, id?: string) => request<SiteAnnouncement[]>(`/announcements/popups${id ? `?id=${encodeURIComponent(id)}` : ""}`, { signal }, false),
+  closePopup: (item: SiteAnnouncement, signal?: AbortSignal) => request<null>(`/announcements/${encodeURIComponent(item.id)}/popup-close`, {
+    method: "POST", body: JSON.stringify({ version: item.publish_version, frequency: item.popup_frequency, period: item.popup_period }), signal,
+  }, false),
   summary: (signal?: AbortSignal) => request<{ unread: number; latest: Pick<SiteAnnouncement, "id" | "title" | "body" | "published_at"> | null }>("/announcements/summary", { signal }, false),
   list: (before?: string | null, signal?: AbortSignal, anchor = false) => {
     const params = new URLSearchParams({ size: "30" }); if (before) params.set("before", before); if (anchor) params.set("anchor", "true")
