@@ -16,7 +16,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.Semaphore;
+
 
 @RestController
 @RequestMapping("/admin/backup")
@@ -24,7 +24,7 @@ import java.util.concurrent.Semaphore;
 public class AdminBackupController {
     private final BackupSettings settings;
     private final BackupArchive archive;
-    private final Semaphore exportSlot = new Semaphore(1);
+    private final BackupOperations operations;
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
             .withZone(ZoneId.of("Asia/Shanghai"));
 
@@ -54,7 +54,7 @@ public class AdminBackupController {
     @RequestMapping(path = "/export", method = RequestMethod.HEAD)
     public void checkExport(@RequestHeader(name = "Sec-Fetch-Site", defaultValue = "none") String fetchSite,
                             HttpServletResponse response) {
-        requireExportAuthority(fetchSite);
+        requireBackupAuthority(fetchSite);
         settings.exportPassword();
         response.setHeader("Cache-Control", "private, no-store");
         response.setStatus(HttpServletResponse.SC_NO_CONTENT);
@@ -64,11 +64,9 @@ public class AdminBackupController {
     public void export(@RequestParam(name = "include_media", defaultValue = "true") boolean media,
                        @RequestHeader(name = "Sec-Fetch-Site", defaultValue = "none") String fetchSite,
                        HttpServletResponse response) throws Exception {
-        requireExportAuthority(fetchSite);
+        requireBackupAuthority(fetchSite);
         String password = settings.exportPassword();
-        if (!exportSlot.tryAcquire()) {
-            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "已有备份正在进行", HttpStatus.TOO_MANY_REQUESTS);
-        }
+        operations.acquire();
         try {
             Instant now = Instant.now();
             response.setHeader("Cache-Control", "private, no-store");
@@ -81,7 +79,7 @@ public class AdminBackupController {
             response.reset();
             throw failure;
         } finally {
-            exportSlot.release();
+            operations.release();
         }
     }
 
@@ -93,7 +91,7 @@ public class AdminBackupController {
         IncompleteDownload(Exception cause) { super("备份传输中断", cause); }
     }
 
-    private static void requireExportAuthority(String fetchSite) {
+    static void requireBackupAuthority(String fetchSite) {
         requireSuperAdmin();
         // A native download is a GET; a cross-origin navigation may carry a SameSite=Lax cookie.
         if (!"same-origin".equals(fetchSite) && !"none".equals(fetchSite)) {

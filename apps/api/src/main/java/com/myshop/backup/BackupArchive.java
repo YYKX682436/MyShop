@@ -146,12 +146,16 @@ public class BackupArchive {
     }
 
     private ProcessBuilder dump(String snapshot) throws IOException, java.sql.SQLException {
+        return postgresCommand("pg_dump", "-Fc", "-Z0", "--no-password", "--lock-wait-timeout=30s", "--snapshot=" + snapshot);
+    }
+
+    ProcessBuilder postgresCommand(String... args) throws IOException, java.sql.SQLException {
         Properties defaults = new Properties();
         PGProperty.USER.set(defaults, dbUser);
         PGProperty.PASSWORD.set(defaults, dbPassword);
         Properties db = Driver.parseURL(jdbcUrl, defaults);
         if (db == null) throw new IOException("无效的 PostgreSQL 数据源配置");
-        var pg = command("pg_dump", "-Fc", "-Z0", "--no-password", "--lock-wait-timeout=30s", "--snapshot=" + snapshot);
+        var pg = command(args);
         var env = pg.environment();
         env.put("PGHOST", PGProperty.PG_HOST.getOrDefault(db));
         env.put("PGPORT", PGProperty.PG_PORT.getOrDefault(db));
@@ -198,7 +202,7 @@ public class BackupArchive {
         });
     }
 
-    private static ProcessBuilder command(String... args) {
+    static ProcessBuilder command(String... args) {
         var builder = new ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().clear();
         builder.environment().put("PATH", System.getenv("PATH"));

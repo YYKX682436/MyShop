@@ -1,5 +1,6 @@
 package com.myshop.supplier;
 
+import com.myshop.backup.RestoreTraffic;
 import com.myshop.entity.SupplierAccount;
 import com.myshop.entity.SupplierProductMapping;
 import com.myshop.repository.SupplierAccountRepository;
@@ -128,13 +129,13 @@ public class SupplierService {
     public void enqueueScheduledSync() {
         if (!scheduledRunning.compareAndSet(false, true)) return;
         try {
-            syncWorker.execute(() -> {
+            RestoreTraffic.tracked(syncWorker).execute(() -> {
                 try {
                     while (!Thread.currentThread().isInterrupted()) {
                         List<Object[]> due=mappings.findDue(PageRequest.of(0,100));
                         if (due.isEmpty()) break;
                         var tasks=due.stream().map(row -> java.util.concurrent.CompletableFuture.runAsync(
-                                () -> syncOne(row),syncWorker)).toArray(java.util.concurrent.CompletableFuture[]::new);
+                                () -> syncOne(row), RestoreTraffic.tracked(syncWorker))).toArray(java.util.concurrent.CompletableFuture[]::new);
                         java.util.concurrent.CompletableFuture.allOf(tasks).join();
                     }
                 } catch (RuntimeException ignored) { /* the next scheduled pass retries due rows */ }

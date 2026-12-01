@@ -16,6 +16,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import com.myshop.config.CsrfCookieFilter;
+import com.myshop.service.AuthCookieService;
+import jakarta.servlet.http.Cookie;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.io.*;
 import java.nio.file.*;
 import java.time.Instant;
@@ -46,11 +53,13 @@ class BackupArchivePostgresTest {
         flyway.migrate();
         sql.execute("CREATE TABLE recovery_probe (id bigserial primary key, label text)");
         sql.update("INSERT INTO recovery_probe (label) VALUES ('restored')");
+        sql.update("INSERT INTO product_categories (name) VALUES ('restore category')");
         String master = Base64.getEncoder().encodeToString(new byte[32]);
         String pass = "灾备 pass phrase ! '";
         var settings = new BackupSettings(sql, new SupplierSecretCipher(master));
         var archive = new BackupArchive(source, json, base, PG.getUsername(), PG.getPassword(), media.toString(), attachments.toString(), "test-revision");
-        var controller = new AdminBackupController(settings, archive);
+        var operations = new BackupOperations();
+        var controller = new AdminBackupController(settings, archive, operations);
         RequestContext.set(new RequestContext.UserInfo(UUID.randomUUID(), "root", "SUPER_ADMIN"));
         assertFalse(controller.status().getData().enabled());
         var denied = new MockHttpServletResponse();
@@ -119,6 +128,88 @@ class BackupArchivePostgresTest {
             assertEquals(Set.of(".env", "public", "private", "client-true", "client-false"),
                     entries.map(p -> p.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
         }
+        Path work = Files.createDirectory(temp.resolve("restore-work"));
+        var imports = new BackupImports(operations, new RestoreArchive(archive, json), media.toString(),
+                attachments.toString(), work.toString());
+
+        Path backup = temp.resolve("client-true/backup.enc");
+        sql.update("DELETE FROM product_categories WHERE name='restore category'");
+        sql.update("UPDATE recovery_probe SET label='current'");
+        Files.delete(media.resolve("照片.txt"));
+        Files.writeString(attachments.resolve("note.txt"), "current private");
+        var wrong = importFile(imports, backup, "wrong password");
+        assertEquals("invalid", wrong.phase());
+        assertFalse(wrong.message().isBlank());
+        assertEquals("current", sql.queryForObject("SELECT label FROM recovery_probe", String.class));
+        assertFalse(Files.exists(media.resolve("照片.txt")));
+        assertEquals("current private", Files.readString(attachments.resolve("note.txt")));
+        assertEmpty(work);
+
+        // A target-only dependent view makes pg_restore --clean fail after media was switched.
+        sql.execute("CREATE VIEW current_probe AS SELECT label FROM recovery_probe");
+        assertEquals("failed", importFile(imports, backup, pass).phase());
+        assertEquals("current", sql.queryForObject("SELECT label FROM current_probe", String.class));
+        assertFalse(Files.exists(media.resolve("照片.txt")));
+        assertEquals("current private", Files.readString(attachments.resolve("note.txt")));
+        assertEmpty(work);
+        sql.execute("DROP VIEW current_probe");
+
+        var databaseOnly = importFile(imports, temp.resolve("client-false/backup.enc"), pass);
+        assertEquals("complete", databaseOnly.phase(), databaseOnly.message());
+        assertEquals("restored", sql.queryForObject("SELECT label FROM recovery_probe", String.class));
+        assertFalse(Files.exists(media.resolve("照片.txt")));
+        assertEquals("current private", Files.readString(attachments.resolve("note.txt")));
+        assertEmpty(work);
+
+        var full = importFile(imports, backup, pass);
+        assertEquals("complete", full.phase(), full.message());
+        assertEquals(1, sql.queryForObject("SELECT count(*) FROM product_categories WHERE name='restore category'", Integer.class));
+        assertEquals(2L, sql.queryForObject("SELECT nextval('recovery_probe_id_seq')", Long.class));
+        assertEquals(75, sql.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL", Integer.class));
+        assertEquals("photo", Files.readString(media.resolve("照片.txt")));
+        assertEquals("private", Files.readString(attachments.resolve("note.txt")));
+        assertFalse(Files.exists(media.resolve("outside"), LinkOption.NOFOLLOW_LINKS));
+        assertEmpty(work);
+        byte[] otherKey = new byte[32]; new java.security.SecureRandom().nextBytes(otherKey);
+        var otherSettings = new BackupSettings(sql, new SupplierSecretCipher(Base64.getEncoder().encodeToString(otherKey)));
+        assertFalse(otherSettings.status().passwordConfigured());
+        assertEquals(409, assertThrows(BusinessException.class, otherSettings::exportPassword).getHttpStatus().value());
+        assertTrue(otherSettings.setPassword("replacement password").passwordConfigured());
+    }
+
+    static void assertEmpty(Path work) throws IOException {
+        try (var entries = Files.list(work)) { assertEquals(0, entries.count()); }
+    }
+
+    private BackupImports.Status importFile(BackupImports imports, Path backup, String pass) throws Exception {
+        long size = Files.size(backup);
+        var cookies = new AuthCookieService(false);
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminRestoreController(imports, cookies))
+                .addFilters(new RestoreMaintenanceFilter(imports, cookies, json, "https://shop.example"), new CsrfCookieFilter(json))
+                .defaultRequest(get("/").header("Host","shop.example").header("Sec-Fetch-Site","same-origin")
+                        .header("X-CSRF-Token","csrf").cookie(new Cookie("myshop_csrf","csrf"),
+                                new Cookie("myshop_access_token","fixture-cookie"))).build();
+        String path = "/admin/backup/import";
+        var opened = mvc.perform(post(path).contentType("application/json").content(json.writeValueAsBytes(Map.of("size",size))))
+                .andExpect(status().isOk()).andReturn();
+        var ticket = json.readTree(opened.getResponse().getContentAsByteArray()).required("data");
+        String id = ticket.required("id").textValue();
+        int chunkSize = ticket.required("chunk_size").intValue();
+        assertEquals(BackupImports.CHUNK, chunkSize);
+        try (var stream = Files.newInputStream(backup)) {
+            for (long offset = 0; offset < size; offset += chunkSize) {
+                mvc.perform(put(path+"/chunk").header(AdminRestoreController.TICKET,id).param("offset",String.valueOf(offset))
+                        .contentType("application/octet-stream").content(stream.readNBytes(chunkSize))).andExpect(status().isOk());
+            }
+        }
+        mvc.perform(post(path+"/execute").header(AdminRestoreController.TICKET,id).contentType("application/json")
+                .content(json.writeValueAsBytes(Map.of("password",pass,"confirmed",true)))).andExpect(status().isOk());
+        imports.shutdown();
+        assertNull(imports.receipt(id, "another-cookie"));
+        var reply = mvc.perform(get(path+"/status").header(AdminRestoreController.TICKET,id)).andReturn().getResponse();
+        var result = json.treeToValue(json.readTree(reply.getContentAsByteArray()).required("data"), BackupImports.Status.class);
+        assertEquals(AdminRestoreController.httpStatus(result), reply.getStatus());
+        return result;
     }
 
     @Test void slowMeasurementKeepsTheDownloadAliveAndProducesReadableGzipMembers() throws Exception {

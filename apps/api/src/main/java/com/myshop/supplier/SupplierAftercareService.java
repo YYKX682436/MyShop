@@ -1,5 +1,6 @@
 package com.myshop.supplier;
 
+import com.myshop.backup.RestoreTraffic;
 import com.myshop.constant.ErrorCode;
 import com.myshop.context.RequestContext;
 import com.myshop.entity.*;
@@ -162,7 +163,7 @@ public class SupplierAftercareService {
             for (UUID id:operations.staleComplaints(LocalDateTime.now().minusSeconds(30),PageRequest.of(0,20)))
                 transactions.unknown(id,"UNCONFIRMED");
             var tasks=operations.recovery(PageRequest.of(0,20)).stream()
-                    .map(id -> CompletableFuture.runAsync(() -> refreshInternal(id),recovery).exceptionally(ignored -> null))
+                    .map(id -> CompletableFuture.runAsync(() -> refreshInternal(id), RestoreTraffic.tracked(recovery)).exceptionally(ignored -> null))
                     .toArray(CompletableFuture[]::new);
             CompletableFuture.allOf(tasks).whenComplete((ok,error) -> scanning.set(false));
         } catch (RuntimeException ignored) { scanning.set(false); }

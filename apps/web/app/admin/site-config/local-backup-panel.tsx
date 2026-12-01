@@ -9,6 +9,8 @@ import { useLocale } from "@/lib/context"
 import { backupDirectory, canExport, writeBackup, type BackupDirectory, type BackupStatus, type DirectoryPicker } from "@/lib/local-backup"
 import { adminBackupApi } from "@/services/api"
 
+import { BackupImportPanel } from "./backup-import-panel"
+
 type PickerWindow = Window & { showDirectoryPicker?: DirectoryPicker }
 
 export function LocalBackupPanel({ userId }: { userId: string }) {
@@ -16,6 +18,7 @@ export function LocalBackupPanel({ userId }: { userId: string }) {
   const label = (zh: string, en: string) => locale === "zh" ? zh : en
   const [config, setConfig] = useState<BackupStatus | null>(null)
   const [busy, setBusy] = useState(false)
+  const [importBusy, setImportBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const [password, setPassword] = useState("")
   const [confirmation, setConfirmation] = useState("")
@@ -32,7 +35,7 @@ export function LocalBackupPanel({ userId }: { userId: string }) {
   const picker = typeof window !== "undefined" && typeof (window as PickerWindow).showDirectoryPicker === "function"
   const unlocked = Boolean(config?.enabled && config.backup_password_configured)
   const destinationReady = picker ? authorized && !!directory : confirmed
-  const ready = canExport(config, destinationReady, busy || editing)
+  const ready = canExport(config, destinationReady, busy || importBusy || editing)
 
   const load = useCallback(async () => {
     setError("")
@@ -122,10 +125,10 @@ sudo rsync -a --chown=10001:10001 --chmod=D750,F640 \\
     </dialog>
     <div className="max-w-2xl space-y-5">
       <label className="flex items-center justify-between gap-4 text-sm font-medium">{label("备份总开关", "Enable backups")}
-        <Switch checked={config?.enabled ?? false} disabled={!config || busy} aria-label={label("备份总开关", "Enable backups")}
+        <Switch checked={config?.enabled ?? false} disabled={!config || busy || importBusy} aria-label={label("备份总开关", "Enable backups")}
           onCheckedChange={enabled => void run(async () => { setConfig(await adminBackupApi.toggle(enabled)); clearPassword() })} />
       </label>
-      {config && <fieldset disabled={!config.enabled || busy} className="space-y-2 border-t pt-4">
+      {config && <fieldset disabled={!config.enabled || busy || importBusy} className="space-y-2 border-t pt-4">
         {config.backup_password_configured && !editing
           ? <div className="flex items-center justify-between gap-3 text-sm">{label("已配置备份密码", "Backup password configured")}
             <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{label("修改密码", "Change password")}</Button></div>
@@ -140,7 +143,7 @@ sudo rsync -a --chown=10001:10001 --chmod=D750,F640 \\
               {editing && <Button type="button" variant="ghost" size="sm" onClick={clearPassword}>{label("取消", "Cancel")}</Button>}</div>
           </form>}
       </fieldset>}
-      <fieldset disabled={!unlocked || busy || editing} className="space-y-4 border-t pt-4 text-sm disabled:opacity-60">
+      <fieldset disabled={!unlocked || busy || importBusy || editing} className="space-y-4 border-t pt-4 text-sm disabled:opacity-60">
         <div className="space-y-2">
           <h3 className="font-medium">{label("本地保存位置", "Local destination")}</h3>
           {picker ? <div className="flex flex-wrap items-center gap-2">
@@ -168,6 +171,7 @@ sudo rsync -a --chown=10001:10001 --chmod=D750,F640 \\
       </div>
       {message && <p role="status" className="break-all text-sm">{message}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error} {!config && <Button variant="ghost" size="sm" onClick={() => void load()}>{label("重试", "Retry")}</Button>}</p>}
+      <BackupImportPanel userId={userId} exportBusy={busy} onBusyChange={setImportBusy} />
     </div>
   </SettingsSection>
 }
