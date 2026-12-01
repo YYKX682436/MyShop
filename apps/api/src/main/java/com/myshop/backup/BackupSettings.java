@@ -19,8 +19,8 @@ public class BackupSettings {
     public record Status(boolean enabled, @JsonProperty("backup_password_configured") boolean passwordConfigured) {}
 
     public Status status() {
-        return db.queryForObject("SELECT enabled, encrypted_password IS NOT NULL FROM backup_settings WHERE id = 1",
-                (rs, row) -> new Status(rs.getBoolean(1), rs.getBoolean(2)));
+        return db.queryForObject("SELECT enabled, encrypted_password FROM backup_settings WHERE id = 1",
+                (rs, row) -> new Status(rs.getBoolean(1), password(rs.getString(2)) != null));
     }
 
     @Transactional
@@ -43,9 +43,14 @@ public class BackupSettings {
     public String exportPassword() {
         return db.queryForObject("SELECT enabled, encrypted_password FROM backup_settings WHERE id = 1", (rs, row) -> {
             if (!rs.getBoolean(1)) throw new BusinessException(ErrorCode.FORBIDDEN, "备份总开关已关闭", HttpStatus.FORBIDDEN);
-            String encrypted = rs.getString(2);
-            if (encrypted == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "请先配置备份加密密码", HttpStatus.CONFLICT);
-            return cipher.decrypt(encrypted);
+            String password = password(rs.getString(2));
+            if (password == null) throw new BusinessException(ErrorCode.BAD_REQUEST, "请先配置备份加密密码", HttpStatus.CONFLICT);
+            return password;
         });
+    }
+    private String password(String encrypted) {
+        if (encrypted == null) return null;
+        try { return cipher.decrypt(encrypted); }
+        catch (com.myshop.supplier.SupplierException unavailable) { return null; }
     }
 }

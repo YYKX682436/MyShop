@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 class AdminBackupControllerTest {
     final BackupSettings settings = mock(BackupSettings.class);
     final BackupArchive archive = mock(BackupArchive.class);
-    final AdminBackupController controller = new AdminBackupController(settings, archive);
+    final AdminBackupController controller = new AdminBackupController(settings, archive, new BackupOperations());
 
     @AfterEach void clear() { RequestContext.clear(); SiteRequestContext.clear(); }
 

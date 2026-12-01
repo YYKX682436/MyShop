@@ -119,6 +119,15 @@ class SecurityAuthorizationIntegrationTest {
     }
 
     @Test
+    void backupImportRequiresSuperAdminInTheSecurityChain() throws Exception {
+        String path = "/api/admin/backup/import";
+        mockMvc.perform(post(path).contextPath("/api")).andExpect(status().isUnauthorized());
+        for (String role : java.util.List.of("USER", "ADMIN"))
+            mockMvc.perform(post(path).contextPath("/api").with(user("member").roles(role)))
+                    .andExpect(status().isForbidden());
+    }
+
+    @Test
     void secretPriceManagementRejectsGuestsAndOrdinaryUsers() throws Exception {
         String path = "/api/admin/users/00000000-0000-0000-0000-000000000001/secret-prices";
         mockMvc.perform(get(path).contextPath("/api")).andExpect(status().isUnauthorized());

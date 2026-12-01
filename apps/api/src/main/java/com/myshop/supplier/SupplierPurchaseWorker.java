@@ -1,5 +1,6 @@
 package com.myshop.supplier;
 
+import com.myshop.backup.RestoreTraffic;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.myshop.constant.StockMode;
@@ -50,7 +51,7 @@ public class SupplierPurchaseWorker {
         if (!scanning.compareAndSet(false,true)) return;
         try {
             List<UUID> ids=purchases.findRecoveryCandidates(PageRequest.of(0,20));
-            CompletableFuture<?>[] tasks=ids.stream().map(id -> CompletableFuture.runAsync(() -> process(id),workers)
+            CompletableFuture<?>[] tasks=ids.stream().map(id -> CompletableFuture.runAsync(() -> process(id), RestoreTraffic.tracked(workers))
                     .exceptionally(ignored -> null)).toArray(CompletableFuture[]::new);
             CompletableFuture.allOf(tasks).whenComplete((done,error) -> scanning.set(false));
         } catch (RuntimeException ignored) { scanning.set(false); }
@@ -132,7 +133,7 @@ public class SupplierPurchaseWorker {
     private String kind(RuntimeException e) { return e instanceof SupplierException s ? s.kind() : "INTERNAL"; }
     private SupplierException issue(String code) { return new SupplierException(code,"货源采购条件发生变化"); }
     private void submitTask(Runnable task) {
-        try { workers.execute(() -> { try { task.run(); } catch (RuntimeException ignored) { } }); }
+        try { RestoreTraffic.tracked(workers).execute(() -> { try { task.run(); } catch (RuntimeException ignored) { } }); }
         catch (RejectedExecutionException ignored) { }
     }
     @PreDestroy public void stop() { workers.shutdownNow(); }

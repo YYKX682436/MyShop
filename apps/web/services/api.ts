@@ -1,3 +1,4 @@
+import type { ImportTicket, RestoreState } from "@/lib/backup-import"
 import { attachmentFilename } from "@/lib/native-files"
 import type {
   ApiResponse,
@@ -1089,6 +1090,46 @@ export const adminPaymentApi = {
 // ============================================================
 // Admin Config
 // ============================================================
+
+async function importRequest<T>(path: string, options: RequestInit, ticket?: string): Promise<T> {
+  const headers = new Headers(options.headers)
+  if (ticket) headers.set("X-Restore-Session", ticket)
+  const csrf = getCsrfToken()
+  if (csrf && options.method !== "GET") headers.set("X-CSRF-Token", csrf)
+  if (typeof options.body === "string") headers.set("Content-Type", "application/json")
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`${API_BASE}/admin/backup/import${path}`, {
+      ...options, headers, credentials: "include", cache: "no-store",
+    })
+    // The rate limiter rejects the request before the controller reads the chunk.
+    if (options.method === "PUT" && response.status === 429 && attempt < 3) {
+      const seconds = Number(response.headers.get("Retry-After") || 1)
+      if (Number.isFinite(seconds) && seconds >= 0 && seconds <= 5) {
+        await response.body?.cancel()
+        await new Promise(resolve => setTimeout(resolve, Math.max(1, seconds) * 1000))
+        continue
+      }
+    }
+    const body = await response.json().catch(() => null)
+    if (!body || (!response.ok && !(path === "/status" && ["invalid", "failed"].includes(body.data?.phase))) || body.code !== 0)
+      throw new ApiError(body?.code || response.status, body?.message || `HTTP ${response.status}`, undefined, response.status)
+    return body.data
+  }
+}
+
+export const adminRestoreApi = {
+  open: (size: number) =>
+    importRequest<ImportTicket>("", { method: "POST", body: JSON.stringify({ size }) }),
+  chunk: (id: string, offset: number, body: Blob, signal: AbortSignal) =>
+    importRequest<RestoreState>(`/chunk?offset=${offset}`, {
+      method: "PUT", body, signal, headers: { "Content-Type": "application/octet-stream" },
+    }, id),
+  cancel: (id: string) => importRequest<null>("", { method: "DELETE" }, id),
+  execute: (id: string, password: string) => importRequest<RestoreState>("/execute", {
+    method: "POST", body: JSON.stringify({ password, confirmed: true }),
+  }, id),
+  status: (id: string, signal: AbortSignal) => importRequest<RestoreState>("/status", { method: "GET", signal }, id),
+}
 
 export const adminBackupApi = {
   status: () => request<BackupStatus>("/admin/backup"),

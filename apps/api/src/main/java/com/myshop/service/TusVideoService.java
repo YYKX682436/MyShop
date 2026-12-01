@@ -1,5 +1,6 @@
 package com.myshop.service;
 
+import com.myshop.backup.RestoreTraffic;
 import com.myshop.constant.ErrorCode;
 import com.myshop.context.RequestContext;
 import com.myshop.exception.BusinessException;
@@ -261,7 +262,7 @@ public class TusVideoService {
             if (!queued.add(session.id())) return;
             try {
                 assets.markVideoProcessing(session.id());
-                worker.execute(() -> processCompleted(session));
+                RestoreTraffic.tracked(worker).execute(() -> processCompleted(session));
             } catch (RuntimeException exception) {
                 queued.remove(session.id());
                 try {

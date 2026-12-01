@@ -1,5 +1,6 @@
 package com.myshop.supplier;
 
+import com.myshop.backup.RestoreTraffic;
 import com.myshop.repository.SupplierProductMappingRepository;
 import jakarta.annotation.PreDestroy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,7 +40,7 @@ public class SupplierGoodsNotifications {
                 UUID.class,account,hash);
     }
     public void enqueue(UUID id) {
-        try { workers.execute(() -> process(id)); } catch (RejectedExecutionException ignored) { }
+        try { RestoreTraffic.tracked(workers).execute(() -> process(id)); } catch (RejectedExecutionException ignored) { }
     }
     @Scheduled(fixedDelayString="${supplier.goods-notification-interval-ms:30000}",initialDelayString="${supplier.sync-initial-delay-ms:120000}")
     public void recover() {
@@ -49,7 +50,7 @@ public class SupplierGoodsNotifications {
                     SELECT id FROM supplier_goods_notifications WHERE status='PENDING'
                     ORDER BY COALESCE(last_attempt_at,created_at),created_at LIMIT 20
                     """,UUID.class);
-            var tasks=ids.stream().map(id -> CompletableFuture.runAsync(() -> process(id),workers)
+            var tasks=ids.stream().map(id -> CompletableFuture.runAsync(() -> process(id), RestoreTraffic.tracked(workers))
                     .exceptionally(ignored -> null)).toArray(CompletableFuture[]::new);
             CompletableFuture.allOf(tasks).whenComplete((done,error) -> scanning.set(false));
         } catch (RuntimeException ignored) { scanning.set(false); }
