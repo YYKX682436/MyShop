@@ -65,11 +65,17 @@
             <artifactId>aspectjweaver</artifactId>
         </dependency>
 
+        <!-- POSIX tar headers for streamed backups, including long paths and large files. -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+            <version>1.28.0</version>
+        </dependency>
+
         <!-- Database -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
 
         <!-- Boot 4 keeps Flyway auto-configuration in its dedicated starter. -->

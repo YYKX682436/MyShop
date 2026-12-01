@@ -59,6 +59,7 @@ import { buildAdminRefundPayload } from "@/lib/admin-refund-ui"
 import type { AdminProductPricesUpdatePayload } from "@/lib/product-quick-edit"
 import { buildAdminOrderSearchBody } from "@/lib/admin-order-search"
 import type { AdminOrderSearchParams } from "@/lib/admin-order-search"
+import type { BackupStatus } from "@/lib/local-backup"
 import type { AppShellConfig } from "@/lib/app-shell-config"
 
 // ============================================================
@@ -1088,6 +1089,17 @@ export const adminPaymentApi = {
 // ============================================================
 // Admin Config
 // ============================================================
+
+export const adminBackupApi = {
+  status: () => request<BackupStatus>("/admin/backup"),
+  toggle: (enabled: boolean) => request<BackupStatus>("/admin/backup/enabled", {
+    method: "PUT", body: JSON.stringify({ enabled }),
+  }),
+  password: (password: string) => request<BackupStatus>("/admin/backup/password", {
+    method: "PUT", body: JSON.stringify({ password }),
+  }),
+  exportUrl: (media: boolean) => `${API_BASE}/admin/backup/export?include_media=${media}`,
+}
 
 export const adminConfigApi = {
   get: () =>
