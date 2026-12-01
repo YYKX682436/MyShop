@@ -75,17 +75,43 @@ class KayixinProviderTest {
         server.createContext("/api/v3/user/getAccount", exchange -> {
             String app=exchange.getRequestHeaders().getFirst("X-App-Id");
             int status=app.equals("http") ? 403 : 200;
-            byte[] body=(app.equals("business") ? "{\"code\":1001,\"msg\":\"no\"}" : "invalid").getBytes(StandardCharsets.UTF_8);
+            byte[] body=(app.equals("business") ? "{\"code\":1001,\"msg\":\"余额不足\"}" : "invalid").getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status,body.length); exchange.getResponseBody().write(body); exchange.close();
         });
         server.start();
         var p=new KayixinProvider(HttpClient.newHttpClient());
         String base="http://127.0.0.1:"+server.getAddress().getPort();
         assertEquals("HTTP",assertThrows(SupplierException.class,()->p.account(new SupplierModels.Connection(base,"http","secret"))).kind());
-        assertEquals("BUSINESS",assertThrows(SupplierException.class,()->p.account(new SupplierModels.Connection(base,"business","secret"))).kind());
+        var business=assertThrows(SupplierException.class,()->p.account(new SupplierModels.Connection(base,"business","secret")));
+        assertEquals("BUSINESS", business.kind());
+        assertEquals("供应商业务请求失败（代码 1001）：余额不足", business.getMessage());
         assertEquals("DATA",assertThrows(SupplierException.class,()->p.account(new SupplierModels.Connection(base,"data","secret"))).kind());
         server.stop(0); server=null;
         assertEquals("CONNECTION",assertThrows(SupplierException.class,()->p.account(new SupplierModels.Connection(base,"id","secret"))).kind());
+    }
+
+    @Test void sanitizesAndBoundsOptionalBusinessMessage() throws Exception {
+        String prefix = "供应商业务请求失败（代码 1001）";
+        String limit = "字".repeat(119) + "🙂";
+        var responses = List.of("", ",\"msg\":null", ",\"msg\":42", ",\"msg\":\"\"", ",\"msg\":\" \\t\\r\\n\"",
+                ",\"msg\":\"  余额\\u0000不\\n足\\u0085  \"", ",\"msg\":\"" + limit + "截断\"");
+        var expected = List.of(prefix, prefix, prefix, prefix, prefix, prefix + "：余额不足", prefix + "：" + limit);
+        AtomicInteger index = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v3/user/getAccount", exchange -> {
+            byte[] body = ("{\"code\":1001" + responses.get(index.getAndIncrement()) + "}").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        var provider = new KayixinProvider(HttpClient.newHttpClient());
+        var connection = new SupplierModels.Connection("http://127.0.0.1:" + server.getAddress().getPort(), "id", "secret");
+        for (String message : expected) {
+            var error = assertThrows(SupplierException.class, () -> provider.account(connection));
+            assertEquals("BUSINESS", error.kind());
+            assertEquals(message, error.getMessage());
+        }
     }
 
     @Test void purchaseIsSentOnceEvenWhenResponseIsLostOrServerFails() throws Exception {

@@ -110,7 +110,9 @@ export function ProductEditorPage({ productId, presentation = "full", onSaved, o
     if (!productId) return
     const requestId = ++productRequestIdRef.current
     const productData = await requestOrThrow(() => adminProductApi.getDetail(productId))
-    if (productRequestIdRef.current === requestId) setProduct(productData)
+    if (productRequestIdRef.current !== requestId) return
+    setProduct(productData)
+    return productData
   }, [productId])
 
   const handleSaved = onSaved || ((saved: AdminProductDetail, continueRestock: boolean) => {

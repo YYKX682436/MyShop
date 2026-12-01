@@ -72,7 +72,11 @@ try {
       adminOrder.payment_reviews = [{ id: "mock-review", operator: "admin", detail: paymentReview.note, created_at: "2026-11-20 12:01:00" }]
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(ok(null)) })
     }
-    const data = url.pathname === "/api/user/profile" ? (admin ? { id: "admin", username: "admin", role: "ADMIN", balance: 0 } : null)
+    if (url.pathname === "/api/user/profile" && !admin) {
+      return route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ code: 10002, message: "未登录" }) })
+    }
+    const data = url.pathname === "/api/user/profile" ? { id: "admin", username: "admin", role: "ADMIN", balance: 0 }
+      : url.pathname === "/api/announcements/popups" ? []
       : url.pathname === "/api/orders/fixture-order" ? { order, payment: { order_id: order.id, status: "PAID", paid: true, expires_at: null }, delivery: { groups: [] } }
       : url.pathname === "/api/admin/orders/fixture-order" ? adminOrder
       : url.pathname === "/api/products/fixture-product" ? product : {}
