@@ -89,8 +89,17 @@ public class KayixinProvider implements SupplierProvider {
                 catch (java.io.IOException ignored) { throw new SupplierException("DATA", "供应商响应格式无效"); }
                 if (root == null || !root.isObject() || !root.path("code").isIntegralNumber())
                     throw new SupplierException("DATA", "供应商响应格式无效");
-                if (root.path("code").asInt() != 1000)
-                    throw new SupplierException("BUSINESS", "供应商业务请求失败（代码 " + root.path("code").asInt() + "）");
+                JsonNode code = root.get("code");
+                if (!code.canConvertToInt() || code.intValue() != 1000) {
+                    String message = "供应商业务请求失败（代码 " + code.asText() + "）";
+                    String detail = root.path("msg").textValue();
+                    if (detail != null) {
+                        detail = detail.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "").strip();
+                        int end = detail.offsetByCodePoints(0, Math.min(120, detail.codePointCount(0, detail.length())));
+                        if (end > 0) message += "：" + detail.substring(0, end);
+                    }
+                    throw new SupplierException("BUSINESS", message);
+                }
                 if (!root.hasNonNull("data")) {
                     if (requireData) throw new SupplierException("DATA", "供应商响应缺少数据");
                     return com.fasterxml.jackson.databind.node.NullNode.instance;

@@ -16,6 +16,7 @@ const catalog = ["月卡上游", "季卡上游", "年卡上游", "单规格上�
   min_quantity: 1, max_quantity: 10, skus: [{ id: "", name: "", group: "", cost: "1.00", stock: 10, status: 1 }], snapshot: {},
 }))
 let products = [], mappings = [], bindRequests = [], failGoods = null
+const stockSyncs = [], presentationSyncs = []
 let productCounter = 0
 
 try {
@@ -51,7 +52,7 @@ try {
       const keyword = url.searchParams.get("keyword") || ""
       return route.fulfill(ok({ items: catalog.filter(item => item.name.includes(keyword)), reported_count: 1, reported_pages: 1 }))
     }
-    const goods = path.match(/^\/api\/admin\/suppliers\/account-1\/goods\/(\d+)(?:\/(bind))?$/)
+    const goods = path.match(/^\/api\/admin\/suppliers\/account-1\/goods\/(\d+)(?:\/(bind|sync|presentation))?$/)
     if (goods) {
       const item = catalog.find(row => row.id === goods[1])
       if (goods[2] === "bind") {
@@ -64,6 +65,21 @@ try {
           remote_goods_name: item.name, remote_sku_name: "单规格", product_name: products.find(p => p.id === input.product_id).title })
         products.find(p => p.id === input.product_id).stock_mode = "SUPPLIER"
         return route.fulfill(ok({ product_id: input.product_id, created: false }))
+      }
+      if (goods[2] === "sync") {
+        stockSyncs.push(item.id)
+        const mapping = mappings.find(row => row.remote_goods_id === item.id)
+        const product = products.find(row => row.id === mapping.product_id)
+        const target = mapping.spec_id ? product.specs.find(spec => spec.id === mapping.spec_id) : product
+        target.cost_price = "2.50"
+        product.stock_available = 15
+        return route.fulfill(ok(null))
+      }
+      if (goods[2] === "presentation") {
+        const input = route.request().postDataJSON()
+        presentationSyncs.push({ goods: item.id, ...input })
+        products.find(product => product.id === input.product_id).description = "已同步的上游简介"
+        return route.fulfill(ok(null))
       }
       return route.fulfill(ok(item))
     }
@@ -98,6 +114,28 @@ try {
   await page.waitForURL(url => url.pathname === "/admin/products")
   assert.equal(mappings.filter(row => row.product_id === "product-1").length, 1)
 
+  await page.goto(new URL("/admin/products/product-1/edit", base).href)
+  const title = page.getByTestId("product-title-input")
+  const description = page.getByPlaceholder("简短描述商品特点")
+  await title.fill("未保存的商品名称")
+  await description.fill("未保存的商品简介")
+  await page.getByRole("button", { name: "同步库存", exact: true }).click()
+  await page.getByText("库存已同步", { exact: true }).waitFor()
+  assert.deepEqual(stockSyncs, ["103"])
+  assert.equal(await description.inputValue(), "未保存的商品简介")
+  const syncPresentation = page.getByRole("button", { name: "同步商品资料", exact: true })
+  page.once("dialog", modal => modal.dismiss())
+  await syncPresentation.click()
+  assert.equal(presentationSyncs.length, 0)
+  page.once("dialog", modal => { assert.match(modal.message(), /覆盖本地图片、简介、详情和购买提醒/); return modal.accept() })
+  await syncPresentation.click()
+  await page.getByText("商品资料已同步", { exact: true }).waitFor()
+  assert.deepEqual(presentationSyncs, [{ goods: "103", product_id: "product-1", confirmed: true }])
+  assert.equal(await title.inputValue(), "未保存的商品名称")
+  assert.equal(await description.inputValue(), "已同步的上游简介")
+  await page.getByTestId("product-tab-pricing").click()
+  assert.equal(Number(await page.getByTestId("product-tab-panel-pricing").locator("tbody tr").first().locator('input[type="number"]').first().inputValue()), 2.5)
+
   await page.setViewportSize({ width: 390, height: 844 })
   await start("多规格测试")
   await page.getByTestId("product-tab-specs").click()
@@ -121,6 +159,11 @@ try {
   await page.waitForURL(url => url.pathname === "/admin/products")
   assert.equal(mappings.filter(row => row.product_id === "product-2").length, 3)
   assert.equal(bindRequests.filter(row => row.goods === "100").length, 1)
+  await page.goto(new URL("/admin/products/product-2/edit", base).href)
+  await page.getByTestId("product-tab-specs").click()
+  await specRows.nth(1).getByRole("button", { name: "同步库存", exact: true }).click()
+  await page.getByText("库存已同步", { exact: true }).waitFor()
+  assert.deepEqual(stockSyncs, ["103", "101"])
   assert.ok(await page.locator("body").evaluate(el => el.scrollWidth <= window.innerWidth), "mobile page must not overflow")
-  console.log("Supplier editor: single, three independent sources, partial failure and retry passed on desktop/mobile")
+  console.log("Supplier editor: single/multi-spec binding, retry, stock and confirmed presentation sync passed")
 } finally { await browser.close() }

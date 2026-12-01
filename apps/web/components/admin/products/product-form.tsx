@@ -220,7 +220,7 @@ interface ProductFormProps {
   onCancel: () => void
   onDirtyChange?: (dirty: boolean) => void
   onUploadingChange?: (uploading: boolean) => void
-  onProductRefresh?: () => void | Promise<void>
+  onProductRefresh?: () => Promise<AdminProductDetail | undefined>
   initialTab?: ProductEditorTab
 }
 
@@ -241,6 +241,7 @@ export function ProductForm({ product, categories, categoryStatus, onRetryCatego
   const [dirty, setDirtyState] = useState(false)
   const [cardKeyImportOpen, setCardKeyImportOpen] = useState(false)
   const [supplierMappings, setSupplierMappings] = useState<SupplierMapping[]>([])
+  const [supplierSyncing, setSupplierSyncing] = useState(false)
   const [mappingsReady, setMappingsReady] = useState(!product)
   const [supplierChoices, setSupplierChoices] = useState<Record<string, SupplierSelection>>({})
   const [pickerTarget, setPickerTarget] = useState<string | null>(null)
@@ -597,7 +598,56 @@ export function ProductForm({ product, categories, categoryStatus, onRetryCatego
     const mapping = supplierMappings.find(row => (row.spec_id || "root") === key)
     const name = choice ? `${choice.account.name} / ${choice.product.name}${choice.sku.name ? ` / ${choice.sku.name}` : ""}`
       : mapping ? `${mapping.remote_goods_name || mapping.remote_goods_id}${mapping.remote_sku_name ? ` / ${mapping.remote_sku_name}` : ""}` : "未关联"
-    return <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="min-w-0 text-sm">{name}</span><Button type="button" variant="outline" size="sm" disabled={!mappingsReady || saving} onClick={() => setPickerTarget(key)}>{mapping || choice ? "更换货源" : "选择货源"}</Button>{(mapping || choice) && <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void removeSource(key)}>解除关联</Button>}</div>
+    const sourceBusy = saving || supplierSyncing || !mappingsReady
+    return <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="min-w-0 text-sm">{name}</span>
+      <Button type="button" variant="outline" size="sm" disabled={sourceBusy} onClick={() => setPickerTarget(key)}>{mapping || choice ? "更换货源" : "选择货源"}</Button>
+      {(mapping || choice) && <Button type="button" variant="ghost" size="sm" disabled={sourceBusy} onClick={() => void removeSource(key)}>解除关联</Button>}
+      {mapping && !choice && <>
+        <Button type="button" variant="outline" size="sm" disabled={sourceBusy || Boolean(mapping.local_state)} onClick={() => void syncSource(mapping, "stock")}>同步库存</Button>
+        <Button type="button" variant="outline" size="sm" disabled={sourceBusy || detailUploading || Boolean(mapping.local_state)} onClick={() => void syncSource(mapping, "presentation")}>同步商品资料</Button>
+      </>}
+    </div>
+  }
+
+  const syncSource = async (mapping: SupplierMapping, action: "stock" | "presentation") => {
+    if (savingRef.current) return
+    const presentation = action === "presentation"
+    if (presentation && !window.confirm("同步商品资料将覆盖本地图片、简介、详情和购买提醒，包括这些字段的未保存修改。确定继续？")) return
+
+    savingRef.current = true
+    setSupplierSyncing(true)
+    const label = presentation ? "商品资料" : "库存"
+    try {
+      if (presentation) await adminSupplierApi.presentation(mapping.account_id, mapping.remote_goods_id, mapping.product_id)
+      else await adminSupplierApi.sync(mapping.account_id, mapping.remote_goods_id)
+      invalidateAdminAttention()
+      invalidateAdminData("products", "inventory")
+
+      try {
+        const latest = await (onProductRefresh ? onProductRefresh() : adminProductApi.getDetail(mapping.product_id))
+        if (!latest) return
+        savedProductRef.current = latest
+        const data = getFormData(latest)
+        setDraft(current => {
+          if (presentation) return { ...current, cover_url: data.cover_url, description: data.description, detail_md: data.detail_md }
+          const costs = new Map(getSpecs(latest).map(spec => [spec.id, spec.cost_price]))
+          return {
+            ...current,
+            cost_price: supplierChoices.root ? current.cost_price : data.cost_price,
+            specs: current.specs.map(spec => supplierChoices[spec.id] ? spec : { ...spec, cost_price: costs.get(spec.id) ?? spec.cost_price }),
+          }
+        })
+        toast.success(`${label}已同步`)
+      } catch {
+        toast.error(`${label}已同步，商品刷新失败`)
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `${label}同步失败`)
+    } finally {
+      savingRef.current = false
+      setSupplierSyncing(false)
+    }
   }
 
   const removeSource = async (key: string) => {
@@ -1104,11 +1154,11 @@ export function ProductForm({ product, categories, categoryStatus, onRetryCatego
       </Tabs>
 
       <div className="static-material action-bar-material sticky bottom-3 z-20 flex flex-wrap justify-end gap-2 p-3">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={saving || detailUploading}>{t("admin.cancel")}</Button>
-        {product && activeTab !== "details" && <Button type="button" variant="outline" onClick={() => void handleSave()} disabled={saving}>{t("admin.save")}</Button>}
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving || supplierSyncing || detailUploading}>{t("admin.cancel")}</Button>
+        {product && activeTab !== "details" && <Button type="button" variant="outline" onClick={() => void handleSave()} disabled={saving || supplierSyncing}>{t("admin.save")}</Button>}
         {activeTab !== "basic" && <Button type="button" variant="outline" onClick={() => moveStep(-1)} disabled={saving || detailUploading}>{t("admin.previousStep")}</Button>}
         {activeTab === "details" && !product && draft.delivery_type === "AUTO" && draft.stock_mode === "CARD_KEY" && <Button type="button" variant="outline" onClick={() => void handleSave(true)} disabled={saving || detailUploading}>{t("admin.saveAndRestock")}</Button>}
-        <Button type="submit" disabled={saving || detailUploading}>{saving ? t("admin.saving") : activeTab === "details" ? t("admin.saveAndFinish") : t("admin.nextStep")}</Button>
+        <Button type="submit" disabled={saving || supplierSyncing || detailUploading}>{saving ? t("admin.saving") : activeTab === "details" ? t("admin.saveAndFinish") : t("admin.nextStep")}</Button>
       </div>
       {cardKeyImportOpen && cardKeyImportAvailability === "ready" && (
         <Suspense fallback={<div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/20" role="status"><div className="static-material rounded-surface px-5 py-4 text-sm text-foreground">{t("common.loading")}</div></div>}>
