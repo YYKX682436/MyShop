@@ -73,11 +73,12 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - name: Install image and video processing test dependencies
+      - name: Install media and backup test dependencies
         if: ${{ needs.scope.outputs.api_test == 'true' }}
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes libvips-tools libheif1 libheif-examples libheif-plugin-libde265 libheif-plugin-aomdec icc-profiles-free ffmpeg
+          sudo apt-get install --no-install-recommends --yes libvips-tools libheif1 libheif-examples libheif-plugin-libde265 libheif-plugin-aomdec icc-profiles-free ffmpeg postgresql-client-16 openssl
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Build and test, including required PostgreSQL integration tests
         if: ${{ needs.scope.outputs.api_full_test == 'true' }}
         working-directory: apps/api
@@ -86,7 +87,7 @@ jobs:
           set -euo pipefail
           docker version --format 'client={{.Client.Version}} server={{.Server.Version}}'
           docker info --format 'server={{.ServerVersion}} containers={{.Containers}}'
-          reports='target/surefire-reports/TEST-com.myshop.service.impl.AdminProductAssignedUuidIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.MigrationChainIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.OrderNumberConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.OrderRefundConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.SubsiteConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.SupplierPurchasePostgresIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.PostgresDeliveryIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.AfterSaleConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.BalanceAdjustmentConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.UserAvatarTransactionIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.CoreStabilityPostgresIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.MediaMaintenancePostgresIntegrationTest.xml target/surefire-reports/TEST-com.myshop.controller.UploadControllerTest.xml target/surefire-reports/TEST-com.myshop.service.impl.UserLevelConcurrencyIntegrationTest.xml'
+          reports='target/surefire-reports/TEST-com.myshop.backup.BackupArchivePostgresTest.xml target/surefire-reports/TEST-com.myshop.service.impl.AdminProductAssignedUuidIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.MigrationChainIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.OrderNumberConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.OrderRefundConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.SubsiteConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.SupplierPurchasePostgresIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.PostgresDeliveryIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.AfterSaleConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.BalanceAdjustmentConcurrencyIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.UserAvatarTransactionIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.CoreStabilityPostgresIntegrationTest.xml target/surefire-reports/TEST-com.myshop.service.impl.MediaMaintenancePostgresIntegrationTest.xml target/surefire-reports/TEST-com.myshop.controller.UploadControllerTest.xml target/surefire-reports/TEST-com.myshop.service.impl.UserLevelConcurrencyIntegrationTest.xml'
           rm -f $reports
           mvn -B verify
           REPORTS="$reports" python3 - <<'PY'

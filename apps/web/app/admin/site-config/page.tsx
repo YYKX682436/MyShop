@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { AlertTriangle, Loader2, Plus, Save, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
 
+import { LocalBackupPanel } from "./local-backup-panel"
 import { MediaPicker } from "@/components/admin/media-library"
 import { useRouteOverlayClose } from "@/components/admin/route-overlay"
 import { AdminPage, PageHeader, SettingsSection } from "@/components/admin/shared"
@@ -23,7 +24,7 @@ import { adminConfigApi, requestOrThrow } from "@/services/api"
 import type { SiteConfigKV, UserNumberConfig } from "@/types"
 import { normalizeAppShellConfig, normalizeAppShellPattern, selectAppShellPattern, type AppShellConfig } from "@/lib/app-shell-config"
 
-type TabKey = "basic" | "user" | "maintenance" | "appShell"
+type TabKey = "basic" | "user" | "maintenance" | "appShell" | "backup"
 type AppShellRuleDraft = AppShellConfig["rules"][number] & { rowId: number }
 type AppShellConfigDraft = Omit<AppShellConfig, "rules"> & { rules: AppShellRuleDraft[] }
 
@@ -58,7 +59,7 @@ export default function AdminSiteConfigPage() {
   const appShellVersionRef = useRef(0)
   const appShellRuleRowId = useRef(0)
   const startRequest = useRequestGuard()
-  const canManageAppShell = user?.role === "SUPER_ADMIN" && isMainSite
+  const canManageMainSettings = user?.role === "SUPER_ADMIN" && isMainSite
 
   useEffect(() => {
     if (!siteConfig?.main_site_url) { setIsMainSite(false); return }
@@ -80,12 +81,12 @@ export default function AdminSiteConfigPage() {
     setError(false)
     setUserNumberLoading(true)
     setUserNumberError(false)
-    setAppShellLoading(canManageAppShell)
+    setAppShellLoading(canManageMainSettings)
     setAppShellError(false)
     const [data, numbering, appShell] = await Promise.allSettled([
         requestOrThrow(() => adminConfigApi.get()),
         requestOrThrow(() => adminConfigApi.getUserNumbering()),
-        canManageAppShell ? requestOrThrow(() => adminConfigApi.getAppShell()) : Promise.resolve(null),
+        canManageMainSettings ? requestOrThrow(() => adminConfigApi.getAppShell()) : Promise.resolve(null),
     ])
     if (!current()) return
     if (data.status === "fulfilled" && configVersion === settingsVersion.current) {
@@ -102,7 +103,7 @@ export default function AdminSiteConfigPage() {
       setHasNumbering(true)
       setNumberDirty(false)
     } else setUserNumberError(true)
-    if (canManageAppShell) {
+    if (canManageMainSettings) {
       if (appShell.status === "fulfilled" && appShell.value && appShellVersion === appShellVersionRef.current) {
         setAppShellConfig({
           ...appShell.value,
@@ -114,7 +115,7 @@ export default function AdminSiteConfigPage() {
     }
     setUserNumberLoading(false)
     setLoading(false)
-  }, [canManageAppShell, startRequest])
+  }, [canManageMainSettings, startRequest])
 
   useEffect(() => { void load() }, [load])
   const { refresh, refreshing } = useAdminPageRefresh(load)
@@ -312,7 +313,15 @@ export default function AdminSiteConfigPage() {
       {header}
       {error && <div role="alert" className="flex items-center gap-3 text-sm text-destructive">{t("admin.loadError")}<Button type="button" variant="outline" size="sm" onClick={requestRefresh}>{t("common.retry")}</Button></div>}
       <Tabs value={tab} onValueChange={(value) => { setTab(value as TabKey) }}>
-        <TabsList className="max-w-full justify-start overflow-x-auto"><TabsTrigger value="basic">{t("admin.basicInfo")}</TabsTrigger><TabsTrigger value="user">{t("admin.userSettingsTab")}</TabsTrigger><TabsTrigger value="maintenance">{t("admin.maintenanceTab")}</TabsTrigger>{canManageAppShell && <TabsTrigger value="appShell">{t("admin.appShellTab")}</TabsTrigger>}</TabsList>
+        <TabsList className="max-w-full justify-start overflow-x-auto">
+          <TabsTrigger value="basic">{t("admin.basicInfo")}</TabsTrigger>
+          <TabsTrigger value="user">{t("admin.userSettingsTab")}</TabsTrigger>
+          <TabsTrigger value="maintenance">{t("admin.maintenanceTab")}</TabsTrigger>
+          {canManageMainSettings && <>
+            <TabsTrigger value="appShell">{t("admin.appShellTab")}</TabsTrigger>
+            <TabsTrigger value="backup">{locale === "zh" ? "数据备份" : "Data backup"}</TabsTrigger>
+          </>}
+        </TabsList>
 
         <TabsContent value="basic">
           <SettingsSection title={t("admin.basicInfo")} description={t("admin.siteConfigDesc")}>
@@ -408,7 +417,7 @@ export default function AdminSiteConfigPage() {
           </SettingsSection>
         </TabsContent>
 
-        {canManageAppShell && <TabsContent value="appShell">
+        {canManageMainSettings && <TabsContent value="appShell">
           <SettingsSection title={t("admin.appShellTitle")}>
             {appShellLoading ? (
               <div className="h-32 animate-pulse rounded-card bg-muted" role="status" aria-label={t("common.loading")} />
@@ -434,6 +443,7 @@ export default function AdminSiteConfigPage() {
             )}
           </SettingsSection>
         </TabsContent>}
+        {canManageMainSettings && user && <TabsContent value="backup"><LocalBackupPanel key={user.id} userId={user.id} /></TabsContent>}
       </Tabs>
     </AdminPage>
   )

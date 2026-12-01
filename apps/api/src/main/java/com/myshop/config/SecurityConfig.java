@@ -78,6 +78,7 @@ public class SecurityConfig {
                         .requestMatchers("/user/**").authenticated()
                         // Admin endpoints
                         .requestMatchers("/admin/app-shell/config", "/admin/app-shell/config/**").hasRole("SUPER_ADMIN")
+                        .requestMatchers("/admin/backup", "/admin/backup/**").hasRole("SUPER_ADMIN")
                         .requestMatchers("/admin/administrators/**").hasRole("SUPER_ADMIN")
                         .requestMatchers("/admin/**", "/upload/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         // Default
