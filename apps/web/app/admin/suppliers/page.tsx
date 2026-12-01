@@ -351,25 +351,25 @@ export default function SuppliersPage() {
                     <th scope="col" className="p-3">操作</th>
                   </tr></thead>
                   <tbody>{mappings.map(row => <tr className="border-b border-border-subtle last:border-0" key={row.id}>
-                    <td className="p-3">
+                    <td data-label="上游商品 / 规格" className="p-3">
                       {row.remote_goods_name || `上游商品 ${row.remote_goods_id}`}
                       <div className="text-xs text-muted-foreground">{row.remote_sku_name || row.remote_sku || "单规格"} · #{row.remote_goods_id}{row.remote_sku ? ` / ${row.remote_sku}` : ""}</div>
                     </td>
-                    <td className="p-3">
+                    <td data-label="MyShop 商品 / 规格" className="p-3">
                       {row.local_state === "PRODUCT_DELETED" ? row.product_name || "已删除商品" : <a className="text-primary underline" href={`/admin/products/${row.product_id}/edit`}>{row.product_name || "查看商品"}</a>}
                       {row.spec_name && <div className="text-xs text-muted-foreground">{row.spec_name}</div>}
                     </td>
-                    <td className="p-3">¥{row.cost}</td>
-                    <td className="p-3">
+                    <td data-label="成本" className="p-3">¥{row.cost}</td>
+                    <td data-label="库存" className="p-3">
                       <div>原始 {row.stock} · 倍数 {row.multiple}</div>
                       <div className="text-xs text-muted-foreground">可购买 {row.available_quantity ?? "待确认"}{row.min_quantity > 0 ? ` · 最少 ${row.min_quantity}` : ""}{row.max_quantity > 0 ? ` · 最多 ${row.max_quantity}` : ""}</div>
                     </td>
-                    <td className="p-3">
+                    <td data-label="状态" className="p-3">
                       <div>{stockStateLabel(row)}</div>
                       <div className="text-xs text-muted-foreground">最近成功 {row.last_synced_at?.replace("T", " ") || "无"} · 最近尝试 {row.last_attempt_at?.replace("T", " ") || "无"}</div>
                       {syncError(row) && <div className="text-destructive">{syncError(row)}</div>}
                     </td>
-                    <td className="p-3"><div className="flex flex-wrap gap-2">
+                    <td data-label="操作" className="p-3"><div className="flex flex-wrap gap-2">
                       <Button type="button" variant="outline" size="sm" disabled={busy || Boolean(row.local_state)} onClick={() => setReplacement(row)}>更换货源</Button>
                       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void unbind(row)}>解除关联</Button>
                       <Button type="button" variant="outline" size="sm" disabled={busy || !active.enabled || Boolean(row.local_state)} onClick={() => void sync(row.remote_goods_id)}>同步库存</Button>
