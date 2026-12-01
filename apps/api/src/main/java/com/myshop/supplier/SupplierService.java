@@ -177,10 +177,13 @@ public class SupplierService {
         try {
             String normalized=required(value,500,"站点地址");
             URI uri=URI.create(normalized);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null
-                    || uri.getQuery()!=null || uri.getFragment()!=null) throw new IllegalArgumentException();
+            String scheme=uri.getScheme();
+            if ((!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) || uri.getHost()==null
+                    || uri.getUserInfo()!=null || uri.getQuery()!=null || uri.getFragment()!=null) {
+                throw new IllegalArgumentException();
+            }
             return normalized.replaceAll("/+$","");
-        } catch (Exception ignored) { throw invalid("站点地址必须是有效的 HTTPS 地址，且不能包含账号、查询参数或片段"); }
+        } catch (Exception ignored) { throw invalid("站点地址必须是有效的 HTTP 或 HTTPS 地址，且不能包含账号、查询参数或片段"); }
     }
     private String required(String value,int max,String field) {
         if (value==null || value.isBlank() || value.strip().length()>max || value.chars().anyMatch(Character::isISOControl))

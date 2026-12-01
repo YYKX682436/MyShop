@@ -836,4 +836,10 @@ class SupplierCatalogPostgresIntegrationTest {
                 "AUTO",List.of(),StockMode.CARD_KEY,null,List.of(),List.of());
         assertThrows(BusinessException.class,()->adminProducts.updateProduct(id,changeSource));
     }
+
+    @Test void acceptsHttpAndHttpsSupplierBaseUrls() {
+        var http=service.saveAccount(null,new SupplierService.AccountRequest("http-site","FIXTURE","http://supplier.example/","http-app","fake-secret",true));
+        assertEquals("http://supplier.example",http.baseUrl());
+        assertThrows(SupplierException.class,()->service.saveAccount(null,new SupplierService.AccountRequest("ftp-site","FIXTURE","ftp://supplier.example","ftp-app","fake-secret",true)));
+    }
 }
