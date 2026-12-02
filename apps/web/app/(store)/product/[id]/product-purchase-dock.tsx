@@ -41,6 +41,7 @@ import {
   reconcilePaymentMethod,
 } from "@/lib/payment-method"
 import { validateCustomerInputValue, validateCustomerInputs } from "@/lib/customer-inputs"
+import { allCardText, automaticCardGroups, copyCardsOnSubmit, markOrderCardCopy } from "@/lib/order-card-copy"
 import { clampPurchaseQuantity, hasPurchasableStock, purchaseQuantityBounds, stockNoticeKey } from "@/lib/product-stock"
 import type {
   OrderPaymentMethod,
@@ -313,7 +314,7 @@ export function ProductPurchaseDock({ product, channels }: ProductPurchaseDockPr
       })
       setTurnstileHeaders(turnstileToken)
       const device = detectPaymentDevice()
-      const result = await requestOrThrow(() => orderApi.create({
+      const createdOrder = requestOrThrow(() => orderApi.create({
         product_id: product.id,
         spec_id: selectedSpec?.id ?? null,
         quantity,
@@ -324,7 +325,26 @@ export function ProductPurchaseDock({ product, channels }: ProductPurchaseDockPr
         idempotency_fingerprint: intent.fingerprint,
         device,
       }))
+      const stockMode = selectedSpec?.stock_mode ?? product.stock_mode
+      const hasCardItems = (result: Awaited<typeof createdOrder>) => result.order.items.some(item =>
+        item.delivery_type === "AUTO" && (item.stock_mode === "CARD_KEY" || item.stock_mode === "SUPPLIER")
+      )
+      const immediateCardPayment = (stockMode === "CARD_KEY" || stockMode === "SUPPLIER")
+        && (adminPickup || zeroPricePurchase || selectedPaymentMethod === "BALANCE")
+      const autoCopy = immediateCardPayment ? copyCardsOnSubmit(async () => {
+        const result = await createdOrder
+        if (!hasCardItems(result) || (result.order.status !== "PAID" && result.order.status !== "DELIVERED")) return ""
+        const view = await orderApi.get(result.order.id, AbortSignal.timeout(3000))
+        return view.order.status === "DELIVERED" ? allCardText(automaticCardGroups(view.delivery.groups)) : ""
+      }) : null
+      const result = await createdOrder
       clearIdempotencyKey(`myshop:direct-buy:${product.id}:idempotency`, intent.key)
+
+      if (await autoCopy) {
+        toast.success(t("order.cardsAutoCopied"))
+      } else if (hasCardItems(result)) {
+        markOrderCardCopy(result.order.id)
+      }
 
       if (adminPickup || result.payment.admin_pickup || result.order.order_type === "ADMIN_PICKUP") {
         toast.success(t("payment.adminPickupSuccess"))

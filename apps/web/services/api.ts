@@ -624,8 +624,8 @@ export const orderApi = {
     getOrCreateGuestSessionToken()
     return request<CreateOrderResult>("/orders", { method: "POST", body: JSON.stringify(data) })
   },
-  get: (orderId: string) =>
-    request<OrderView>(`/orders/${encodeURIComponent(orderId)}`),
+  get: (orderId: string, signal?: AbortSignal) =>
+    request<OrderView>(`/orders/${encodeURIComponent(orderId)}`, { signal }),
   refresh: (orderId: string) =>
     request<OrderView>(`/orders/${encodeURIComponent(orderId)}/refresh`, { method: "POST" }),
   exportKeys: (orderId: string) =>
