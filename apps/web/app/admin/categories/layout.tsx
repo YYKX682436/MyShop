@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { internalPageMetadata } from "@/lib/page-metadata"
 
 export function generateMetadata(_: unknown, parent: ResolvingMetadata) {
-  return internalPageMetadata("商品分类", parent)
+  return internalPageMetadata("分类管理", parent)
 }
 
 export default function PageTitleLayout({ children }: { children: ReactNode }) {

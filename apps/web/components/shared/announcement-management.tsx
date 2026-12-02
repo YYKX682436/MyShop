@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PageHeader } from "@/components/admin/shared"
 import { MarkdownEditor } from "@/components/admin/markdown-editor"
 import { MediaPicker } from "@/components/admin/media-library"
 import { adminUserApi, announcementApi, type SiteAnnouncement, type NotificationLevel } from "@/services/api"
@@ -33,7 +34,7 @@ function audienceName(item: SiteAnnouncement, levels: NotificationLevel[]) {
 }
 
 export function NotificationManagement({ scope, onUploadingChange }: { scope: "admin" | "subsite"; onUploadingChange?: (uploading: boolean) => void }) {
-  const { locale } = useLocale()
+  const { locale, t } = useLocale()
   const [items, setItems] = useState<SiteAnnouncement[]>([])
   const [levels, setLevels] = useState<NotificationLevel[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -53,6 +54,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState("")
   const selected = items.find(item => item.id === selectedId)
   const sortedAudienceLevels = [...audienceLevels].sort()
@@ -98,9 +100,7 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
     return () => controller.abort()
   }, [load])
 
-  function select(item: SiteAnnouncement | null) {
-    if (uploading) { toast.error("请等待图片上传完成"); return }
-    if (dirty && !window.confirm("放弃未保存的更改？")) return
+  function applySelection(item: SiteAnnouncement | null) {
     setSelectedId(item?.id ?? null)
     setRequestKey(newRequestKey())
     setTitle(item?.title ?? ""); setBody(item?.body ?? "")
@@ -109,6 +109,23 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
     setAudienceUsers(item?.audience_user_ids ?? []); setUserSearch(""); setUserResults([])
     setShowInMessages(item?.show_in_messages ?? true); setShowAsPopup(item?.show_as_popup ?? false)
     setPopupFrequency(item?.popup_frequency ?? "ONCE")
+  }
+
+  function select(item: SiteAnnouncement | null) {
+    if (uploading) { toast.error("请等待图片上传完成"); return }
+    if (dirty && !window.confirm("放弃未保存的更改？")) return
+    applySelection(item)
+  }
+
+  async function refreshPage() {
+    if (dirty && !window.confirm(t("admin.refreshDiscardDraft"))) return
+    setRefreshing(true)
+    try {
+      const result = await load()
+      applySelection(result.announcements.find(item => item.id === selectedId) ?? null)
+      setError("")
+    } catch (e) { toast.error(e instanceof Error ? e.message : t("admin.loadError")) }
+    finally { setRefreshing(false) }
   }
 
   async function save(publish: boolean) {
@@ -157,15 +174,16 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
     finally { setSearchingUsers(false) }
   }
 
-  if (loading) return <div role="status" aria-label="加载中" className="h-20 animate-pulse rounded-control bg-muted" />
-  if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>
+  const header = scope === "admin" && <PageHeader title={t("admin.notifications")} onRefresh={() => void refreshPage()} refreshing={loading || refreshing} refreshDisabled={busy || uploading} />
+  if (loading) return <>{header}<div role="status" aria-label="加载中" className="h-20 animate-pulse rounded-control bg-muted" /></>
+  if (error) return <>{header}<p role="alert" className="text-sm text-destructive">{error}</p></>
 
-  return <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(18rem,0.65fr)_minmax(0,1.35fr)]">
+  return <>{header}<div className="grid min-w-0 gap-5 md:grid-cols-[minmax(18rem,0.65fr)_minmax(0,1.35fr)]">
     <section className="min-w-0 space-y-3" aria-label="通知历史">
-      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">通知</h3><Button type="button" variant="outline" onClick={() => select(null)} disabled={busy || uploading}>新建</Button></div>
+      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">通知</h3><Button type="button" variant="outline" onClick={() => select(null)} disabled={busy || uploading || refreshing}>新建</Button></div>
       <ul className="max-h-[32rem] overflow-auto rounded-control border border-border-subtle md:max-h-[calc(100dvh-17rem)]">
         {items.map(item => <li key={item.id}>
-          <button type="button" onClick={() => select(item)} disabled={busy || uploading}
+          <button type="button" onClick={() => select(item)} disabled={busy || uploading || refreshing}
             className={`w-full min-w-0 border-b border-border-subtle px-3 py-3 text-left last:border-b-0 ${selectedId === item.id ? "bg-primary/10" : "hover:bg-surface-muted"}`}>
             <span className="block truncate text-sm font-medium">{item.title || "无标题通知"}</span>
             <span className="mt-1 block truncate text-xs text-muted-foreground">{item.status === "PUBLISHED" ? "已发布" : item.status === "DRAFT" ? "草稿" : "已撤下"} · {audienceName(item, levels)}
@@ -178,10 +196,10 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
     </section>
 
     <form onSubmit={event => { event.preventDefault(); void save(false) }} className="min-w-0">
-      <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <fieldset disabled={busy || refreshing} className="min-w-0 space-y-4">
         <legend className="sr-only">编辑通知</legend>
         <label className="block space-y-1 text-sm"><span>标题（可选）</span><Input maxLength={200} value={title} onChange={event => setTitle(event.target.value)} /></label>
-        <div className="min-w-0 space-y-1 text-sm"><label htmlFor="notification-body">正文</label><MarkdownEditor
+        <div className="min-w-0 space-y-1 text-sm" inert={refreshing}><label htmlFor="notification-body">正文</label><MarkdownEditor
           key={selectedId || "new"} id="notification-body" maxLength={100000} value={body} onChange={setBody}
           onUploadingChange={next => { setUploading(next); onUploadingChange?.(next) }}
           uploadImage={scope === "admin" && audience === "ALL" ? file => uploadAdminImage(file, locale).then(result => result.url) : undefined}
@@ -235,5 +253,5 @@ export function NotificationManagement({ scope, onUploadingChange }: { scope: "a
         </div>
       </fieldset>
     </form>
-  </div>
+  </div></>
 }

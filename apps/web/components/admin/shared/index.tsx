@@ -59,7 +59,8 @@ export function PageHeader({ title, description, actions, className, onRefresh, 
 export function PageRefreshButton({ onRefresh, refreshing = false, disabled = false }: { onRefresh: () => void; refreshing?: boolean; disabled?: boolean }) {
   const { t } = useLocale()
   const label = refreshing ? t("admin.refreshing") : t("admin.refresh")
-  return <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={onRefresh} disabled={refreshing || disabled} title={label} aria-label={label}>
+  const unavailable = refreshing || disabled
+  return <Button type="button" variant="ghost" size="icon" className="h-10 w-10 shrink-0 aria-disabled:opacity-50" onClick={() => { if (!unavailable) onRefresh() }} aria-disabled={unavailable} aria-busy={refreshing} title={label} aria-label={label}>
     <RefreshCw className={cn("h-4 w-4", refreshing && "motion-safe:animate-spin")} aria-hidden="true" />
   </Button>
 }

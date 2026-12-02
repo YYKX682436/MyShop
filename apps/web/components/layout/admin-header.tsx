@@ -23,27 +23,7 @@ import {
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useAuth, useLocale, useTheme } from "@/lib/context"
 import { useAdminAttention } from "@/lib/admin-attention"
-import type { TranslationKey } from "@/lib/i18n"
-
-function getPageLabel(pathname: string): TranslationKey {
-  if (pathname === "/admin" || pathname === "/admin/dashboard") return "admin.dashboard"
-  if (pathname === "/admin/products/new") return "admin.addProduct"
-  if (pathname.startsWith("/admin/products/") && pathname.endsWith("/edit")) return "admin.editProduct"
-  if (pathname.startsWith("/admin/products")) return "admin.products"
-  if (pathname.startsWith("/admin/media")) return "admin.media"
-  if (pathname.startsWith("/admin/categories")) return "admin.categories"
-  if (pathname.startsWith("/admin/card-keys")) return "admin.cardKeys"
-  if (pathname.startsWith("/admin/orders")) return "admin.orders"
-  if (pathname.startsWith("/admin/support")) return "admin.supportMessages"
-  if (pathname.startsWith("/admin/notifications")) return "admin.notifications"
-  if (pathname.startsWith("/admin/users")) return "admin.users"
-  if (pathname.startsWith("/admin/payment-channels")) return "admin.payment"
-  if (pathname.startsWith("/admin/site-config")) return "admin.siteConfig"
-  if (pathname.startsWith("/admin/administrators")) return "admin.administrators"
-  if (pathname.startsWith("/admin/risk")) return "admin.risk"
-  if (pathname.startsWith("/admin/operation-logs")) return "admin.logs"
-  return "admin.dashboard"
-}
+import { getAdminPageLabel } from "@/lib/admin-navigation"
 
 export function AdminHeader() {
   const pathname = usePathname()
@@ -67,7 +47,7 @@ export function AdminHeader() {
           </span>
           <div className="hidden min-w-0 flex-col gap-0.5 md:flex">
             <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{t("admin.adminHome")}</span>
-            <span className="truncate text-[15px] font-semibold">{t(getPageLabel(pathname))}</span>
+            <span className="truncate text-[15px] font-semibold">{t(getAdminPageLabel(pathname))}</span>
           </div>
         </div>
 

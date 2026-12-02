@@ -325,7 +325,7 @@ export function SupportThread({ id, orderId, orderNo, afterSaleRequestId, afterS
     }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5" aria-label="会话消息">
       {hasOlder && <div className="mb-3 text-center"><Button type="button" variant="ghost" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "加载中…" : "加载更早消息"}</Button></div>}
       {!conversation && !items.length && <div className="space-y-3" role="status" aria-label="正在加载消息"><div className="h-12 w-3/5 animate-pulse rounded-2xl bg-muted" /><div className="ml-auto h-12 w-2/3 animate-pulse rounded-2xl bg-muted" /></div>}
-      {conversation && !items.length && <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">向客服发送消息</div>}
+      {conversation && !items.length && <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">{admin ? "暂无对话消息" : "向客服发送消息"}</div>}
       <MessageGroup className="min-h-full justify-end gap-0.5">
         {items.map((item, index) => {
           const previous = items[index - 1]

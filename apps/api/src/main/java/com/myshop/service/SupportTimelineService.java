@@ -126,31 +126,16 @@ public class SupportTimelineService {
                       AND linked.guest_token_hash IS NOT DISTINCT FROM root.guest_token_hash
                     JOIN after_sale_requests request ON request.order_id=linked.order_id
                     WHERE request.status='PENDING' AND request.waiting_for='ADMIN'
-                ), latest_human_message AS (
+                ), latest_actionable_message AS (
                     SELECT root.id,latest.sender_type
                     FROM roots root
                     LEFT JOIN LATERAL (
-                        SELECT CASE activity.source_type
-                            WHEN 'SUPPORT_MESSAGE' THEN message.sender_type
-                            ELSE sale_message.sender_type END AS sender_type
-                        FROM support_conversations source
-                        JOIN support_activity activity ON activity.conversation_id=source.id
-                        LEFT JOIN support_messages message ON activity.source_type='SUPPORT_MESSAGE'
-                          AND message.id=activity.source_id
-                        LEFT JOIN after_sale_messages sale_message ON activity.source_type='AFTER_SALE_MESSAGE'
-                          AND sale_message.id=activity.source_id
-                        LEFT JOIN after_sale_requests sale_request ON sale_request.id=sale_message.request_id
-                        WHERE source.site_scope=root.site_scope
-                          AND source.user_id IS NOT DISTINCT FROM root.user_id
-                          AND source.guest_token_hash IS NOT DISTINCT FROM root.guest_token_hash
-                          AND activity.source_type IN ('SUPPORT_MESSAGE','AFTER_SALE_MESSAGE')
-                          AND (activity.source_type='SUPPORT_MESSAGE' OR sale_request.status='PENDING')
-                        ORDER BY activity.seq DESC LIMIT 1
+                        """ + latestActionableSenderQuery(ADMIN_THREAD_SCOPE) + """
                     ) latest ON TRUE
                 ), pending AS (
                     SELECT id FROM pending_sale
                     UNION
-                    SELECT id FROM latest_human_message WHERE sender_type='CUSTOMER'
+                    SELECT id FROM latest_actionable_message WHERE sender_type='CUSTOMER'
                 ), attention AS (
                     SELECT id FROM unread
                     UNION SELECT id FROM pending
@@ -341,7 +326,7 @@ public class SupportTimelineService {
         List<Map<String, Object>> pendingSales = pendingSales(thread, admin, identity);
         boolean waitingAdmin = pendingSales.stream().anyMatch(row -> "ADMIN".equals(row.get("waiting_for")));
         boolean waitingCustomer = pendingSales.stream().anyMatch(row -> "CUSTOMER".equals(row.get("waiting_for")));
-        boolean lastCustomerMessage = latestHumanSender(thread, admin, identity).map("CUSTOMER"::equals).orElse(false);
+        boolean lastCustomerMessage = latestActionableSender(thread, admin, identity).map("CUSTOMER"::equals).orElse(false);
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", thread.id()); row.put("site_id", meta.get("site_id")); row.put("site_name", meta.get("site_name"));
         if (admin) {
@@ -433,18 +418,7 @@ public class SupportTimelineService {
                         AND receipt.viewer_type='ADMIN' AND receipt.reader_key=?::uuid)
                 ) unread ON true
                 LEFT JOIN LATERAL (
-                  SELECT CASE activity.source_type WHEN 'SUPPORT_MESSAGE' THEN message.sender_type
-                             ELSE sale_message.sender_type END AS sender_type
-                  FROM support_activity activity
-                  JOIN support_conversations source ON source.id=activity.conversation_id
-                  LEFT JOIN support_messages message ON activity.source_type='SUPPORT_MESSAGE' AND message.id=activity.source_id
-                  LEFT JOIN after_sale_messages sale_message ON activity.source_type='AFTER_SALE_MESSAGE' AND sale_message.id=activity.source_id
-                  LEFT JOIN after_sale_requests sale_request ON sale_request.id=sale_message.request_id
-                  WHERE source.site_scope=root.site_scope AND source.user_id IS NOT DISTINCT FROM root.user_id
-                    AND source.guest_token_hash IS NOT DISTINCT FROM root.guest_token_hash
-                    AND activity.source_type IN ('SUPPORT_MESSAGE','AFTER_SALE_MESSAGE')
-                    AND (activity.source_type='SUPPORT_MESSAGE' OR sale_request.status='PENDING')
-                  ORDER BY activity.seq DESC LIMIT 1
+                  """ + latestActionableSenderQuery(ADMIN_THREAD_SCOPE) + """
                 ) last_message ON true
                 WHERE root.id IN (""" + idParameters + ") AND root.order_id IS NULL",
                 (org.springframework.jdbc.core.ResultSetExtractor<Void>) rs -> {
@@ -720,15 +694,42 @@ public class SupportTimelineService {
                 + scope + activityScope + " AND a.seq<?)", Boolean.class, args.toArray());
     }
 
-    private java.util.Optional<String> latestHumanSender(Thread thread, boolean admin, Identity identity) {
-        List<Object> args = new ArrayList<>(); String scope = sourceScope(thread, admin, identity, args);
-        String activityScope = activityScope(admin, args);
-        List<String> rows = jdbc.query(ACTIVITY_SELECT + " WHERE " + scope + activityScope
-                        + " AND a.source_type IN ('SUPPORT_MESSAGE','AFTER_SALE_MESSAGE')"
-                        + " AND (a.source_type='SUPPORT_MESSAGE' OR r.status='PENDING') ORDER BY a.seq DESC LIMIT 1",
-                (rs, n) -> "SUPPORT_MESSAGE".equals(rs.getString("source_type"))
-                        ? rs.getString("support_sender") : rs.getString("sale_sender"), args.toArray());
-        return rows.stream().findFirst();
+    private java.util.Optional<String> latestActionableSender(Thread thread, boolean admin, Identity identity) {
+        List<Object> args = new ArrayList<>();
+        String scope = sourceScope(thread, admin, identity, args) + activityScope(admin, args);
+        return jdbc.query(latestActionableSenderQuery(scope),
+                (rs, n) -> rs.getString("sender_type"), args.toArray()).stream().findFirst();
+    }
+
+    private static final String ADMIN_THREAD_SCOPE = """
+            src.site_scope=root.site_scope AND src.user_id IS NOT DISTINCT FROM root.user_id
+            AND src.guest_token_hash IS NOT DISTINCT FROM root.guest_token_hash
+            """;
+
+    /** A refund resolves earlier messages about that order, including ordinary support messages. */
+    private static String latestActionableSenderQuery(String scope) {
+        return """
+                SELECT coalesce(sm.sender_type, am.sender_type) AS sender_type
+                FROM support_activity a
+                JOIN support_conversations src ON src.id=a.conversation_id
+                LEFT JOIN support_messages sm ON a.source_type='SUPPORT_MESSAGE' AND sm.id=a.source_id
+                LEFT JOIN after_sale_messages am ON a.source_type='AFTER_SALE_MESSAGE' AND am.id=a.source_id
+                LEFT JOIN after_sale_requests r ON r.id=coalesce(am.request_id,sm.after_sale_request_id)
+                LEFT JOIN orders message_order ON sm.id IS NOT NULL AND message_order.id=coalesce(sm.order_id,src.order_id)
+                LEFT JOIN support_activity refund ON refund.source_type='ORDER_REFUND' AND refund.source_id=message_order.id
+                WHERE (""" + scope + """
+                  ) AND (
+                    (am.id IS NOT NULL AND r.status='PENDING')
+                    OR (sm.id IS NOT NULL AND (
+                      sm.sender_type='ADMIN' OR (
+                        (r.id IS NULL OR r.status='PENDING' OR a.happened_at>r.handled_at)
+                        AND (message_order.status IS DISTINCT FROM 'REFUNDED'
+                          OR coalesce(refund.seq<a.seq, a.happened_at>message_order.refunded_at, false))
+                      )
+                    ))
+                  )
+                ORDER BY a.seq DESC LIMIT 1
+                """;
     }
 
     private List<Thread> customerRoots(Identity identity) {
@@ -794,17 +795,7 @@ public class SupportTimelineService {
             where.append(" AND (EXISTS (SELECT 1 FROM (" + linkedOrders + ") linked_order "
                     + "JOIN after_sale_requests request ON request.order_id=linked_order.order_id "
                     + "WHERE request.status='PENDING' AND request.waiting_for='ADMIN') "
-                    + "OR (SELECT CASE activity.source_type WHEN 'SUPPORT_MESSAGE' THEN message.sender_type "
-                    + "ELSE sale_message.sender_type END FROM support_activity activity "
-                    + "JOIN support_conversations source ON source.id=activity.conversation_id "
-                    + "LEFT JOIN support_messages message ON activity.source_type='SUPPORT_MESSAGE' AND message.id=activity.source_id "
-                    + "LEFT JOIN after_sale_messages sale_message ON activity.source_type='AFTER_SALE_MESSAGE' AND sale_message.id=activity.source_id "
-                    + "LEFT JOIN after_sale_requests sale_request ON sale_request.id=sale_message.request_id "
-                    + "WHERE source.site_scope=root.site_scope AND source.user_id IS NOT DISTINCT FROM root.user_id "
-                    + "AND source.guest_token_hash IS NOT DISTINCT FROM root.guest_token_hash "
-                    + "AND activity.source_type IN ('SUPPORT_MESSAGE','AFTER_SALE_MESSAGE') "
-                    + "AND (activity.source_type='SUPPORT_MESSAGE' OR sale_request.status='PENDING') "
-                    + "ORDER BY activity.seq DESC LIMIT 1)='CUSTOMER') ");
+                    + "OR (" + latestActionableSenderQuery(ADMIN_THREAD_SCOPE) + ")='CUSTOMER') ");
         }
         if ("after_sale".equals(kind)) where.append(" AND EXISTS (SELECT 1 FROM (" + linkedOrders + ") linked_order JOIN after_sale_requests r ON r.order_id=linked_order.order_id) ");
         if ("consultation".equals(kind)) where.append(" AND EXISTS (SELECT 1 FROM support_conversations x JOIN support_messages m ON m.conversation_id=x.id WHERE x.site_scope=root.site_scope AND x.user_id IS NOT DISTINCT FROM root.user_id AND x.guest_token_hash IS NOT DISTINCT FROM root.guest_token_hash) ");

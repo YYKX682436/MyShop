@@ -215,11 +215,15 @@ try {
     ["dashboard", ["/api/admin/dashboard", "/api/admin/dashboard/sales-trend", "/api/admin/dashboard/system-status", "/api/admin/orders/search", "/api/admin/attention-summary"]],
     ["products", ["/api/admin/products", "/api/admin/categories"]],
     ["categories", ["/api/admin/categories"]],
+    ["suppliers", ["/api/admin/suppliers", "/api/admin/categories", "/api/admin/attention-summary"]],
+    ["support", ["/api/admin/support/conversations", "/api/admin/attention-summary"]],
+    ["notifications", ["/api/admin/announcements"]],
     ["card-keys", ["/api/admin/products", "/api/admin/card-keys/stock", "/api/admin/card-keys/import-batches"]],
     ["orders", ["/api/admin/orders/search", "/api/admin/attention-summary"]],
     ["payment-channels", ["/api/admin/payment-channels", "/api/payment-providers"]],
     ["users", ["/api/admin/users", "/api/admin/user-levels"]],
     ["user-levels", ["/api/admin/user-levels"]],
+    ["subsites", ["/api/admin/subsites"]],
     ["risk", ["/api/admin/risk-config", "/api/admin/risk/flagged-orders"]],
     ["operation-logs", ["/api/admin/operation-logs"]],
     ["site-config", ["/api/admin/site-config", "/api/admin/site-config/user-numbering"]],
@@ -239,18 +243,18 @@ try {
     await refresh.waitFor()
     await page.waitForTimeout(500)
     await refresh.waitFor({ state: "visible" })
-    await page.waitForFunction(() => !document.querySelector('header button[aria-label="刷新"]')?.disabled)
+    await page.waitForFunction(() => document.querySelector('header button[aria-label="刷新"][aria-disabled="false"]'))
     requests.length = 0
     responses.length = 0
     await refresh.click()
     await page.waitForFunction(() => {
       const button = document.querySelector('header button[aria-label="刷新"]')
-      return button && !button.disabled
+      return button?.getAttribute("aria-disabled") === "false"
     })
     for (const endpoint of expected) assert.ok(requests.includes(endpoint), `${path}: refresh did not request ${endpoint}`)
     for (const endpoint of expected) assert.ok(responses.some(response => response.path === endpoint && response.status < 400), `${path}: ${endpoint} failed`)
   }
-  console.log("All 13 page refresh buttons requested their page data")
+  console.log(`All ${pages.length} page refresh buttons requested their page data`)
 
   await page.getByRole("button", { name: "操作记录", exact: true }).first().click()
   const logsDialog = page.getByRole("dialog", { name: "管理员操作记录" })

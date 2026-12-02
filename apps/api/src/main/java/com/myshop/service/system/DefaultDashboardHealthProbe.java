@@ -25,6 +25,8 @@ import java.time.Duration;
 @Component
 public class DefaultDashboardHealthProbe implements DashboardHealthProbe {
 
+    private static final String DEFAULT_WEB_URL = "http://web:3000/favicon.ico";
+
     private final JdbcTemplate jdbcTemplate;
     private final HttpClient httpClient;
     private final URI webUri;
@@ -34,12 +36,12 @@ public class DefaultDashboardHealthProbe implements DashboardHealthProbe {
 
     public DefaultDashboardHealthProbe(
             JdbcTemplate jdbcTemplate,
-            @Value("${dashboard.system.web-url:http://web:3000/icon.svg}") String webUrl,
+            @Value("${dashboard.system.web-url:}") String webUrl,
             @Value("${dashboard.system.caddy-host:caddy}") String caddyHost,
             @Value("${dashboard.system.caddy-port:80}") int caddyPort,
             @Value("${dashboard.system.timeout-ms:1500}") long timeoutMillis) {
         this.jdbcTemplate = jdbcTemplate;
-        this.webUri = safeUri(webUrl, "http://web:3000/icon.svg");
+        this.webUri = safeUri(webUrl, DEFAULT_WEB_URL);
         this.caddyHost = caddyHost == null || caddyHost.isBlank() ? "caddy" : caddyHost;
         this.caddyPort = caddyPort;
         this.timeoutMillis = Math.max(250, Math.min((int) timeoutMillis, 5000));
