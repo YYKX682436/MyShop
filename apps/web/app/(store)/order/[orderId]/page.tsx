@@ -11,7 +11,9 @@ import { useLocale } from "@/lib/context"
 import { getApiErrorMessage, orderApi, productApi } from "@/services/api"
 import type { OrderDeliveryGroup, OrderItemDetail, OrderView, ProductDetail } from "@/types"
 import { cn, detectPaymentDevice, formatDateTime, formatYuan } from "@/lib/utils"
-import { formatCardContent, formatCardContents } from "@/lib/card-display"
+import { formatCardContent } from "@/lib/card-display"
+import { copyText } from "@/lib/clipboard"
+import { allCardText, automaticCardGroups, consumeOrderCardCopy } from "@/lib/order-card-copy"
 import { clearPaymentAction, getPaymentActionEnvironment, readPaymentAction, resolvePaymentEntry, savePaymentAction, shouldSeedPaymentAction } from "@/lib/payment-entry"
 import { applyPaymentStatus, applyPaymentStatusError, createPaymentPageActionState, type PaymentStatusRequestKind } from "@/lib/payment-page-state"
 import { PaymentActionRenderer } from "@/components/shared/payment-action-renderer"
@@ -85,6 +87,24 @@ export default function OrderLifecyclePage({ params }: { params: Promise<{ order
   useEffect(() => {
     void fetchView("initial", paymentReturn)
   }, [fetchView, paymentReturn])
+
+  useEffect(() => {
+    if (!view || view.order.id !== orderId || !pageVisible) return
+    const { status } = view.order
+    if (status === "PENDING" || status === "PAID" || !consumeOrderCardCopy(orderId)) return
+    if (status !== "DELIVERED") return
+
+    const text = allCardText(automaticCardGroups(view.delivery.groups))
+    if (!text) return
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(text)
+        toast.success(t("order.cardsAutoCopied"))
+      } catch {
+        toast.info(t("order.cardsAutoCopyFailed"))
+      }
+    })()
+  }, [orderId, pageVisible, t, view])
 
   useEffect(() => {
     const openConversation = () => {
@@ -217,14 +237,9 @@ export default function OrderLifecyclePage({ params }: { params: Promise<{ order
     }
   }
 
-  const copy = (value: string) => {
-    if (!navigator.clipboard?.writeText) {
-      toast.error(t("payment.copyFailed"))
-      return
-    }
-    void navigator.clipboard.writeText(value)
-      .then(() => toast.success(t("order.copied")))
-      .catch(() => toast.error(t("payment.copyFailed")))
+  const copy = async (value: string) => {
+    if (await copyText(value)) toast.success(t("order.copied"))
+    else toast.error(t("order.copyFailed"))
   }
 
   const exportKeys = async () => {
@@ -241,7 +256,7 @@ export default function OrderLifecyclePage({ params }: { params: Promise<{ order
   const paymentMethod = view?.payment?.payment_type || view?.payment?.payment_method || "online"
   const methodName = getPaymentLabel(paymentMethod, t)
   const brandColor = getPaymentBrandColor(paymentMethod)
-  const deliveredGroups = view?.delivery.groups?.filter(group => group.delivery_type?.toUpperCase() === "AUTO") ?? []
+  const deliveredGroups = automaticCardGroups(view?.delivery.groups)
   const deliveredGroupsWithNumbers = withDeliveryStartNumbers(deliveredGroups)
   const deliveredCardCount = deliveredGroups.reduce((count, group) => count + group.delivery_items.length, 0)
   const automaticCardItems = orderItems.filter(item =>
@@ -574,8 +589,4 @@ function DeliveryGroup({ group, startNumber, onCopy, copyLabel, countLabel }: { 
       </ol>
     </article>
   )
-}
-
-function allCardText(groups: ReadonlyArray<OrderDeliveryGroup>): string {
-  return formatCardContents(groups.flatMap(group => group.delivery_items))
 }

@@ -291,7 +291,8 @@ test("manual storefront delivery is separate from automatic card-key delivery", 
   assert.match(source, /deliveryWaitingManual/)
   assert.match(source, /manualDeliveryContentTitle/)
   assert.match(source, /manualDeliveryEmpty/)
-  assert.match(source, /delivery_type\?\.toUpperCase\(\) === "AUTO"/)
+  assert.match(source, /automaticCardGroups\(view\?\.delivery\.groups\)/)
+  assert.match(readSource("./order-card-copy.ts"), /delivery_type\?\.toUpperCase\(\) === "AUTO"/)
   assert.doesNotMatch(source, /ReactMarkdown/)
 })
 
@@ -388,12 +389,14 @@ test("storefront markdown surfaces use the shared safe renderer", () => {
 
 test("storefront order details fetch unique product metadata and keep card content out of UI labels", () => {
   const orderSource = readSource("../app/(store)/order/[orderId]/page.tsx")
+  const cardCopySource = readSource("./order-card-copy.ts")
   const i18nSource = readSource("./i18n.ts")
 
   assert.match(orderSource, /productApi\.getDetail/)
   assert.match(orderSource, /new Set\(orderItems\.map\(item => item\.product_id\)/)
   assert.match(orderSource, /formatCardContent\(item\.content_parts\)/)
-  assert.match(orderSource, /formatCardContents\(groups\.flatMap/)
+  assert.match(orderSource, /copy\(allCardText\(deliveredGroups\)\)/)
+  assert.match(cardCopySource, /formatCardContents\(groups\.flatMap/)
   assert.match(orderSource, /startNumber \+ itemIndex/)
   assert.doesNotMatch(orderSource, /\{index \+ 1\}\. \{group\.product_title\}/)
   assert.doesNotMatch(orderSource, /console\.(log|info|debug|warn|error)/)
