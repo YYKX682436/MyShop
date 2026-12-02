@@ -1,14 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
-import { Copy, List, Plus, RefreshCw, Search } from "lucide-react"
+import { Cable, Copy, List, Loader2, Plus, Search } from "lucide-react"
 import { toast } from "sonner"
-import { AdminPage, PageHeader, StatusBadge } from "@/components/admin/shared"
+import { AdminPage, PageHeader, PageRefreshButton, StatusBadge } from "@/components/admin/shared"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { SupplierPicker, type SupplierSelection } from "@/components/admin/suppliers/supplier-picker"
-import { invalidateAdminAttention } from "@/lib/admin-attention"
+import { useLocale } from "@/lib/context"
+import { invalidateAdminAttention, useAdminAttention } from "@/lib/admin-attention"
 import { copyText } from "@/lib/clipboard"
 import { adminCategoryApi, adminProductApi, adminSupplierApi, type SupplierAccount, type SupplierAccountInput, type SupplierCategory, type SupplierMapping, type SupplierProduct, type SupplierSummary } from "@/services/api"
 import type { AdminProductDetail, Category } from "@/types"
@@ -53,6 +54,10 @@ function flatten<T extends { id: string; name: string; children?: T[] }>(items: 
 }
 
 export default function SuppliersPage() {
+  const { t } = useLocale()
+  const { refresh: refreshAttention } = useAdminAttention()
+  const [refreshing, setRefreshing] = useState(false)
+  const [loadingAccountDetails, setLoadingAccountDetails] = useState(false)
   const [accounts, setAccounts] = useState<SupplierAccount[]>([])
   const [selected, setSelected] = useState("")
   const selectedRef = useRef("")
@@ -100,14 +105,17 @@ export default function SuppliersPage() {
     mappingsSequence.current += 1
     setSelected(id); setBalance(null); setRemoteCategories([]); setRemoteCategory("")
     setGoods([]); setPage(0); setHasMore(false); setSearching(false); setDetail(null); setMappings([])
-    setLoadingMappings(true); setMappingsOpen(false)
+    setLoadingMappings(Boolean(id)); setMappingsOpen(false)
     targetSequence.current += 1; setTargetProduct(null); setTargetMappings([]); setLocalProducts([]); setResultProduct(""); setBusy(false)
   }, [])
   const loadAccounts = useCallback(async () => {
     try {
       const items = await adminSupplierApi.accounts()
       setAccounts(items)
-      if (!selectedRef.current && items.length) choose(items[0].id)
+      if (!items.some(account => account.id === selectedRef.current)) {
+        const nextId = items[0]?.id ?? ""
+        if (nextId !== selectedRef.current) choose(nextId)
+      }
     } catch (error) { toast.error(message(error)) }
   }, [choose])
   const loadMappings = useCallback(async (id: string) => {
@@ -133,20 +141,30 @@ export default function SuppliersPage() {
       if (manual) toast.error(message(error))
     }
   }, [])
-  useEffect(() => { void loadAccounts(); void adminCategoryApi.getList().then(setLocalCategories).catch(error => toast.error(message(error))) }, [loadAccounts])
+  const loadLocalCategories = useCallback(() =>
+    adminCategoryApi.getList().then(setLocalCategories).catch(error => toast.error(message(error))), [])
+
+  useEffect(() => { void loadAccounts(); void loadLocalCategories() }, [loadAccounts, loadLocalCategories])
   useEffect(() => {
-    if (!active) return
+    if (!active) { setLoadingAccountDetails(false); return }
     let current = true
-    void loadMappings(active.id)
+    setLoadingAccountDetails(true)
+    const requests: Promise<unknown>[] = [loadMappings(active.id)]
     if (active.enabled) {
-      void testConnection(active.id)
-      void adminSupplierApi.categories(active.id).then(items => {
+      requests.push(testConnection(active.id), adminSupplierApi.categories(active.id).then(items => {
         if (current) setRemoteCategories(items)
-      }).catch(error => { if (current) toast.error(message(error)) })
+      }).catch(error => { if (current) toast.error(message(error)) }))
     }
-    const requests = balanceSequence
-    return () => { current = false; requests.current += 1 }
+    void Promise.all(requests).finally(() => { if (current) setLoadingAccountDetails(false) })
+    const balanceRequests = balanceSequence
+    return () => { current = false; balanceRequests.current += 1 }
   }, [active, loadMappings, testConnection])
+
+  async function refreshPage() {
+    setRefreshing(true)
+    try { await Promise.all([loadAccounts(), loadLocalCategories(), refreshAttention()]) }
+    finally { setRefreshing(false) }
+  }
 
   function editAccount(account?: SupplierAccount) {
     setEditing(account?.id || null)
@@ -279,7 +297,7 @@ export default function SuppliersPage() {
   }
 
   return <AdminPage>
-    <PageHeader title="货源管理" actions={<Button onClick={() => editAccount()}><Plus />添加货源</Button>} />
+    <PageHeader title={t("admin.suppliers")} onRefresh={() => void refreshPage()} refreshing={refreshing || loadingAccountDetails} refreshDisabled={busy} actions={<Button type="button" onClick={() => editAccount()}><Plus aria-hidden="true" />添加货源</Button>} />
     <section aria-label="供货站" className="rounded-card border border-border-subtle bg-surface p-4 sm:p-5">
       {accounts.length ? <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {accounts.map(account => <button
@@ -300,9 +318,6 @@ export default function SuppliersPage() {
       </div> : <p className="text-sm text-muted-foreground">暂无货源</p>}
       {active && <div className="mt-4 space-y-3 border-t border-border-subtle pt-3">
         <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-          <div className="flex items-center gap-2"><dt className="sr-only">状态</dt><dd><StatusBadge label={active.enabled ? "已启用" : "已停用"} tone={active.enabled ? "success" : "neutral"} /></dd></div>
-          <div className="flex items-center gap-2"><dt className="sr-only">供货系统</dt><dd>{providerLabels[active.provider_type] ?? active.provider_type}</dd></div>
-          <div className="min-w-0 break-all"><dt className="sr-only">域名</dt><dd>{active.base_url}</dd></div>
           <div className="flex min-w-0 items-baseline gap-2"><dt className="shrink-0 text-muted-foreground">客户编号</dt><dd className="break-all">{active.app_id}</dd></div>
           <div className="flex items-baseline gap-2"><dt className="text-muted-foreground">密钥</dt><dd>{active.secret_mask}</dd></div>
           <div className="flex min-w-0 items-baseline gap-2">
@@ -325,7 +340,7 @@ export default function SuppliersPage() {
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => editAccount(active)}>编辑</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void toggleAccount()}>{active.enabled ? "停用" : "启用"}</Button>
           <Button type="button" size="sm" variant="outline" disabled={!active.enabled || balance === null} onClick={() => void testConnection(active.id, true)}>
-            <RefreshCw className={active.enabled && balance === null ? "motion-safe:animate-spin" : undefined} />测试连接
+            {active.enabled && balance === null ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Cable aria-hidden="true" />}测试连接
           </Button>
           <Dialog open={mappingsOpen} onOpenChange={setMappingsOpen}>
             <DialogTrigger asChild>
@@ -338,7 +353,7 @@ export default function SuppliersPage() {
               <DialogHeader className="flex-row flex-wrap items-center gap-2 space-y-0 pr-8 text-left">
                 <DialogTitle>已关联商品</DialogTitle>
                 <DialogDescription className="sr-only">{active.name}的商品关联和同步状态</DialogDescription>
-                <Button type="button" variant="ghost" size="sm" disabled={loadingMappings} onClick={() => void loadMappings(active.id)}><RefreshCw />刷新</Button>
+                <PageRefreshButton onRefresh={() => void loadMappings(active.id)} refreshing={loadingMappings} />
               </DialogHeader>
               <div className="min-h-0 min-w-0 overflow-auto overscroll-contain rounded-control border border-border-subtle" role="region" aria-label="货源商品同步状态" tabIndex={0}>
                 <table className="w-full min-w-[820px] text-left text-sm">

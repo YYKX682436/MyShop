@@ -71,7 +71,7 @@ test("admin support keeps search and quick filters in the database-backed query"
   assert.match(page, /quickFilter === "pending"/)
   assert.match(page, /supportApi\.list\(true, query/)
   assert.match(service, /buyer\.username ILIKE \? OR buyer\.email ILIKE \? OR buyer\.user_no::text ILIKE/)
-  assert.match(service, /JOIN support_messages message ON activity\.source_type='SUPPORT_MESSAGE'/)
+  assert.match(service, /JOIN support_messages sm ON a\.source_type='SUPPORT_MESSAGE'/)
 })
 
 test("manual fulfillment results use a structured marker and keep role-specific order links", () => {

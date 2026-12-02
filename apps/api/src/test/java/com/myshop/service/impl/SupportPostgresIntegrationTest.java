@@ -324,6 +324,47 @@ class SupportPostgresIntegrationTest {
         assertEquals(0L,cleared.get("total"));
     }
 
+    @Test void refundClearsOnlyOlderSupportMessagesForThatOrder() {
+        UUID buyer=UUID.randomUUID(),admin=UUID.randomUUID(),order=UUID.randomUUID(),otherOrder=UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id,username,email,password_hash,role,user_no,user_level_id) VALUES (?,?,?,'test','USER',?,(SELECT id FROM user_levels WHERE is_default=true))",
+                buyer,"refund-support-"+buyer,buyer+"@example.com",Math.abs((long)buyer.hashCode())+74_000_000L);
+        jdbc.update("INSERT INTO users(id,username,email,password_hash,role) VALUES (?,?,?,'test','ADMIN')",
+                admin,"refund-admin-"+admin,admin+"@example.com");
+        jdbc.update("INSERT INTO orders(id,user_id,total_amount,actual_amount,status,order_type) VALUES (?,?,5,5,'PAID','NORMAL'),(?,?,5,5,'PAID','NORMAL')",
+                order,buyer,otherOrder,buyer);
+        RequestContext.set(new RequestContext.UserInfo(buyer,"buyer","USER"));
+        UUID root=(UUID)support.orderContext(order,null).get("conversation_id");
+        support.send(root,order,UUID.randomUUID(),"订单还没有发货",List.of(),false,null);
+        RequestContext.set(new RequestContext.UserInfo(admin,"admin","ADMIN"));
+        assertTrue(isPending(root));
+
+        jdbc.update("UPDATE orders SET status='REFUNDED', refunded_at=CURRENT_TIMESTAMP WHERE id=?",order);
+        assertEquals(false,timeline.detail(root,true,null).get("needs_attention"));
+        var row=timeline.list(true,null,"main","all",false,false,null,null,0,30).getFirst();
+        assertEquals(root,row.get("id"));
+        assertEquals("ORDER_REFUND",row.get("latest_type"));
+        assertEquals(false,row.get("needs_attention"));
+        assertFalse(isPending(root));
+        var summary=timeline.adminAttentionCounts(admin);
+        assertEquals(0L,summary.get("pending"));
+        assertEquals(1L,summary.get("unread"));
+
+        RequestContext.set(new RequestContext.UserInfo(buyer,"buyer","USER"));
+        support.send(root,otherOrder,UUID.randomUUID(),"另一笔订单的咨询",List.of(),false,null);
+        RequestContext.set(new RequestContext.UserInfo(admin,"admin","ADMIN"));
+        assertTrue(isPending(root));
+        assertEquals(1L,timeline.adminAttentionCounts(admin).get("pending"));
+        jdbc.update("UPDATE orders SET status='REFUNDED', refunded_at=CURRENT_TIMESTAMP WHERE id=?",otherOrder);
+        assertFalse(isPending(root));
+
+        RequestContext.set(new RequestContext.UserInfo(buyer,"buyer","USER"));
+        support.send(root,order,UUID.randomUUID(),"退款后有新问题",List.of(),false,null);
+        RequestContext.set(new RequestContext.UserInfo(admin,"admin","ADMIN"));
+        assertEquals(true,timeline.detail(root,true,null).get("needs_attention"));
+        assertTrue(isPending(root));
+        assertEquals(1L,timeline.adminAttentionCounts(admin).get("pending"));
+    }
+
     @Test @Transactional
     void unifiedOrderAttentionDeduplicatesMixedFulfillmentAndHonorsRealInventoryRules() {
         UUID admin = UUID.randomUUID();

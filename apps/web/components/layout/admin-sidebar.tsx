@@ -3,25 +3,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
-import {
-  CreditCard,
-  Bell,
-  FolderTree,
-  KeyRound,
-  Images,
-  LayoutDashboard,
-  Package,
-  ScrollText,
-  Truck,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  ClipboardList,
-  MessageCircle,
-  Users,
-  Store,
-  type LucideIcon,
-} from "lucide-react"
+import { Package } from "lucide-react"
 
 import {
   Sidebar,
@@ -39,73 +21,7 @@ import {
 } from "@/components/ui/sidebar"
 import { useAuth, useLocale, useSiteConfig } from "@/lib/context"
 import { useAdminAttention } from "@/lib/admin-attention"
-import type { TranslationKey } from "@/lib/i18n"
-
-interface AdminNavItem {
-  labelKey: TranslationKey
-  href: string
-  icon: LucideIcon
-  superAdminOnly?: boolean
-  attention?: "orders" | "support" | "suppliers" | "products"
-}
-
-interface AdminNavGroup {
-  labelKey: TranslationKey
-  items: AdminNavItem[]
-}
-
-const navGroups: AdminNavGroup[] = [
-  {
-    labelKey: "admin.navOverview",
-    items: [{ labelKey: "admin.dashboard", href: "/admin/dashboard", icon: LayoutDashboard }],
-  },
-  {
-    labelKey: "admin.navProductsInventory",
-    items: [
-      { labelKey: "admin.products", href: "/admin/products", icon: Package, attention: "products" },
-      { labelKey: "admin.categories", href: "/admin/categories", icon: FolderTree },
-      { labelKey: "admin.suppliers", href: "/admin/suppliers", icon: Truck, attention: "suppliers" },
-      { labelKey: "admin.cardKeys", href: "/admin/card-keys", icon: KeyRound },
-    ],
-  },
-  {
-    labelKey: "admin.navTransactions",
-    items: [
-      { labelKey: "admin.orders", href: "/admin/orders", icon: ClipboardList, attention: "orders" },
-      { labelKey: "admin.payment", href: "/admin/payment-channels", icon: CreditCard },
-    ],
-  },
-  {
-    labelKey: "admin.navMessages",
-    items: [
-      { labelKey: "admin.supportMessages", href: "/admin/support", icon: MessageCircle, attention: "support" },
-      { labelKey: "admin.notifications", href: "/admin/notifications", icon: Bell },
-    ],
-  },
-  {
-    labelKey: "admin.navCustomers",
-    items: [
-      { labelKey: "admin.users", href: "/admin/users", icon: Users },
-      { labelKey: "admin.userLevels", href: "/admin/user-levels", icon: ShieldCheck },
-      { labelKey: "admin.subsites", href: "/admin/subsites", icon: Store },
-    ],
-  },
-  {
-    labelKey: "admin.navSecurityAudit",
-    items: [
-      { labelKey: "admin.risk", href: "/admin/risk", icon: ShieldAlert },
-      { labelKey: "admin.logs", href: "/admin/operation-logs", icon: ScrollText },
-    ],
-  },
-  {
-    labelKey: "admin.navSystem",
-    items: [
-      { labelKey: "admin.siteConfig", href: "/admin/site-config", icon: Settings },
-      { labelKey: "admin.media", href: "/admin/media", icon: Images },
-      { labelKey: "admin.administrators", href: "/admin/administrators", icon: ShieldCheck, superAdminOnly: true },
-    ],
-  },
-]
+import { adminNavGroups, type AdminNavItem } from "@/lib/admin-navigation"
 
 function AdminNavLink({ item }: { item: AdminNavItem }) {
   const pathname = usePathname()
@@ -123,6 +39,7 @@ function AdminNavLink({ item }: { item: AdminNavItem }) {
     <SidebarMenuButton asChild isActive={isActive} tooltip={t(item.labelKey)}>
       <Link
         href={item.href}
+        aria-current={pathname === item.href ? "page" : isActive ? "location" : undefined}
         onClick={() => {
           if (isMobile) setOpenMobile(false)
         }}
@@ -174,7 +91,7 @@ export function AdminSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="px-2 py-3">
-        {navGroups.map((group) => (
+        {adminNavGroups.map((group) => (
           <SidebarGroup key={group.labelKey} className="px-0 py-1">
             <SidebarGroupLabel>{t(group.labelKey)}</SidebarGroupLabel>
             <SidebarGroupContent>

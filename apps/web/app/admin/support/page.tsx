@@ -1,14 +1,17 @@
 "use client"
 
-import { Suspense, useEffect, useMemo, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowLeft, Search } from "lucide-react"
-import { AdminPage, PageHeader } from "@/components/admin/shared"
+import { AdminPage, PageHeader, StatusBadge } from "@/components/admin/shared"
 import { SupportThread } from "@/components/shared/support-thread"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { notifyMessagesChanged } from "@/components/store/message-summary"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useVisiblePoll } from "@/hooks/use-visible-poll"
-import { useAuth } from "@/lib/context"
+import { useAuth, useLocale } from "@/lib/context"
+import { useAdminOrderInvalidation } from "@/lib/admin-order-invalidation"
 import { useAdminAttention } from "@/lib/admin-attention"
 import { adminSubsiteApi, adminUserLevelApi, supportApi, type SubsiteInfo, type SupportConversation } from "@/services/api"
 import type { UserLevel } from "@/types"
@@ -27,6 +30,9 @@ function compactTime(value: string | null) {
 function Workbench() {
   const { user, authLoaded } = useAuth()
   const { summary: attention } = useAdminAttention()
+  const { t } = useLocale()
+  const isMobile = useIsMobile()
+  const orderRevision = useAdminOrderInvalidation()
   const identity = authLoaded && user ? "admin:" + user.id : ""
   const search = useSearchParams()
   const router = useRouter()
@@ -40,12 +46,13 @@ function Workbench() {
   const [site, setSite] = useState("")
   const [level, setLevel] = useState("")
   const [kind, setKind] = useState("all")
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>(() => urlUnread ? "unread" : urlPending ? "pending" : "all")
+  const quickFilter: QuickFilter = urlUnread ? "unread" : urlPending ? "pending" : "all"
   const [searchDraft, setSearchDraft] = useState(urlSearch)
   const [searchTerm, setSearchTerm] = useState(urlSearch)
   const [page, setPage] = useState(0)
   const [snapshot, setSnapshot] = useState<{ scope: string; rows: SupportConversation[] }>({ scope: "", rows: [] })
   const [error, setError] = useState("")
+  const [refreshing, setRefreshing] = useState(false)
   const params = new URLSearchParams({ kind, page: String(page), size: "30" })
   if (site) params.set("site", site)
   if (level) params.set("level", level)
@@ -57,8 +64,9 @@ function Workbench() {
 
   useEffect(() => {
     setSearchDraft(urlSearch); setSearchTerm(urlSearch)
-    setQuickFilter(urlUnread ? "unread" : urlPending ? "pending" : "all")
-  }, [urlSearch, urlUnread, urlPending])
+  }, [urlSearch])
+
+  useEffect(() => { setPage(0) }, [urlSearch, urlUnread, urlPending])
 
   useEffect(() => {
     if (!identity) return
@@ -84,33 +92,34 @@ function Workbench() {
   }, [identity, order, selected, search, router])
 
   useVisiblePoll(async signal => {
+    setRefreshing(true)
     try {
       const rows = await supportApi.list(true, query, signal)
       if (!signal.aborted) { setSnapshot({ scope, rows }); setError("") }
-    } catch (reason) { if (!signal.aborted) setError(reason instanceof Error ? reason.message : "加载失败"); throw reason }
-  }, !!identity, 15_000, scope)
+    } catch (reason) {
+      if (!signal.aborted) setError(reason instanceof Error ? reason.message : "加载失败")
+      throw reason
+    } finally { setRefreshing(false) }
+  }, !!identity, 15_000, scope + ":" + orderRevision)
 
-  const rows = useMemo(() => snapshot.scope === scope ? snapshot.rows : [], [snapshot, scope])
   const ready = snapshot.scope === scope
-  useEffect(() => {
-    if (!identity || !ready || order && !selected) return
-    const selectedExists = rows.some(row => row.id === selected)
-    if (selected && selectedExists) return
-    const next = new URLSearchParams(search.toString())
-    next.delete("order")
-    if (rows.length) next.set("conversation", rows[0].id)
-    else next.delete("conversation")
-    const target = "/admin/support" + (next.size ? "?" + next.toString() : "")
-    if (target !== window.location.pathname + window.location.search) router.replace(target, { scroll: false })
-  }, [identity, ready, order, rows, selected, search, router])
-
-  const selectedRow = useMemo(() => rows.find(row => row.id === selected) ?? null, [rows, selected])
+  const rows = ready ? snapshot.rows : []
+  const activeConversation = selected || (!order && !isMobile ? rows[0]?.id : undefined)
+  const selectedRow = rows.find(row => row.id === activeConversation)
   function navigate(next: URLSearchParams, replace = false) {
     const target = "/admin/support" + (next.size ? "?" + next.toString() : "")
     if (replace) router.replace(target, { scroll: false })
     else router.push(target, { scroll: false })
   }
   function setFilter(update: () => void) { update(); setPage(0) }
+  function changeQuickFilter(value: QuickFilter) {
+    if (quickFilter === value) return
+    const next = new URLSearchParams(search.toString())
+    next.delete("unread"); next.delete("pending")
+    if (value !== "all") next.set(value, "true")
+    setPage(0)
+    navigate(next)
+  }
   function setConversation(id: string) {
     const next = new URLSearchParams(search.toString())
     next.delete("order"); next.set("conversation", id)
@@ -123,7 +132,7 @@ function Workbench() {
   }
 
   return <AdminPage className="max-w-none gap-3">
-    <PageHeader title="客服工作台" />
+    <PageHeader title={t("admin.supportMessages")} onRefresh={notifyMessagesChanged} refreshing={refreshing} />
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="grid h-[calc(100dvh-8rem)] min-h-[20rem] min-w-0 overflow-hidden rounded-card border border-border-subtle bg-surface md:h-[calc(100dvh-12rem)] md:min-h-[32rem] md:grid-cols-[19rem_minmax(0,1fr)]">
       <aside className={`${selected ? "hidden md:flex" : "flex"} min-h-0 min-w-0 flex-col border-r border-border-subtle`} aria-label="客服对话列表">
@@ -144,7 +153,7 @@ function Workbench() {
         </form>
         <div className="flex shrink-0 gap-1 border-b border-border-subtle px-2 py-2" aria-label="快速筛选">
           {(["all", "unread", "pending"] as const).map(value => <button key={value} type="button" aria-pressed={quickFilter === value}
-            onClick={() => setFilter(() => setQuickFilter(value))}
+            onClick={() => changeQuickFilter(value)}
             className={`min-h-9 flex-1 rounded-control px-2 text-xs ${quickFilter === value ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted"}`}>
             {value === "all" ? "全部" : value === "unread" ? "未读" : "待处理"}
             {value !== "all" && (value === "unread" ? attention.support_unread : attention.support_pending) > 0 && <span className="ml-1.5 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-destructive-foreground">{Math.min(99, value === "unread" ? attention.support_unread : attention.support_pending)}{(value === "unread" ? attention.support_unread : attention.support_pending) > 99 ? "+" : ""}</span>}
@@ -166,7 +175,8 @@ function Workbench() {
         </details>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {rows.map(row => <button key={row.id} type="button" onClick={() => setConversation(row.id)}
-            className={`block min-h-[5.25rem] w-full min-w-0 border-b border-border-subtle px-3 py-3 text-left last:border-0 ${selected === row.id ? "bg-primary/8" : "hover:bg-surface-muted"}`}>
+            aria-current={activeConversation === row.id ? "true" : undefined}
+            className={`block min-h-[5.25rem] w-full min-w-0 border-b border-border-subtle px-3 py-3 text-left last:border-0 ${activeConversation === row.id ? "bg-primary/8" : "hover:bg-surface-muted"}`}>
             <span className="flex min-w-0 items-center gap-2">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{(row.customer_name || "访").slice(0, 1)}</span>
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{row.customer_name || "顾客"}</span>
@@ -175,7 +185,7 @@ function Workbench() {
             </span>
             <span className="mt-1.5 block truncate pl-11 text-xs text-muted-foreground">{row.preview || "暂无消息"}</span>
             <span className="mt-1 flex min-w-0 justify-between gap-2 pl-11 text-[10px] text-muted-foreground"><span className="truncate">{row.site_name || "主站"}{row.customer_level_name ? " · " + row.customer_level_name : ""}</span>
-              {row.needs_attention && <span className="shrink-0 text-amber-600 dark:text-amber-400">待处理</span>}</span>
+              {row.needs_attention && <StatusBadge tone="warning" label={row.waiting_for === "ADMIN" ? "待客服处理" : "待回复"} />}</span>
           </button>)}
           {ready && !rows.length && <p className="px-4 py-10 text-center text-sm text-muted-foreground">没有匹配的会话</p>}
           {!ready && <div className="space-y-3 p-3" role="status" aria-label="正在加载会话">{[0, 1, 2, 3].map(key => <div key={key} className="h-16 animate-pulse rounded-control bg-muted" />)}</div>}
@@ -188,8 +198,8 @@ function Workbench() {
       </aside>
       <section className={`${selected ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
         {selected && <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 border-b border-border-subtle px-3 text-sm text-muted-foreground md:hidden" onClick={backToList}><ArrowLeft className="size-4" aria-hidden="true" />对话列表</button>}
-        {selected && selectedRow
-          ? <SupportThread key={identity + ":" + selected} id={selected} admin adminUserId={selectedRow.user_id} identity={identity} />
+        {identity && activeConversation
+          ? <SupportThread key={identity + ":" + activeConversation} id={activeConversation} admin adminUserId={selectedRow?.user_id} identity={identity} />
           : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">{ready ? "选择客服对话" : "正在加载会话"}</div>}
       </section>
     </div>
