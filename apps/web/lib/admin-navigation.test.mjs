@@ -10,6 +10,9 @@ test("admin sidebar and page header use the same labels for all workspace pages"
   assert.equal(getAdminPageLabel("/admin/suppliers"), "admin.suppliers")
   assert.equal(getAdminPageLabel("/admin/subsites"), "admin.subsites")
   assert.equal(getAdminPageLabel("/admin/user-levels"), "admin.userLevels")
+  assert.equal(getAdminPageLabel("/admin/withdrawals"), "admin.withdrawals")
+  const transactions = adminNavGroups.find(group => group.labelKey === "admin.navTransactions")
+  assert.equal(transactions.items.find(item => item.href === "/admin/withdrawals").attention, "withdrawals")
 })
 
 test("admin detail routes keep their specific header labels", () => {

@@ -22,6 +22,7 @@ const EMPTY_SUMMARY: AdminAttentionSummary = {
   support_pending: 0,
   supplier_needs_attention: 0,
   low_stock_products: 0,
+  withdrawals_pending: 0,
   total: 0,
 }
 

@@ -2,6 +2,8 @@ import type { TranslationKey } from "./i18n"
 
 const keys: Record<string, TranslationKey> = {
   ADMIN_ADJUSTMENT: "admin.balanceAdminAdjustment",
+  WITHDRAWAL: "my.balanceTypeWithdrawal",
+  WITHDRAWAL_REFUND: "my.balanceTypeWithdrawalRefund",
   RECHARGE: "admin.balanceRecharge",
   ORDER_PAYMENT: "admin.balanceOrderPayment",
   REFUND: "admin.balanceRefund",

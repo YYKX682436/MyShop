@@ -1,5 +1,6 @@
 import {
   CreditCard,
+  Wallet,
   Bell,
   FolderTree,
   KeyRound,
@@ -24,7 +25,7 @@ export interface AdminNavItem {
   href: string
   icon: LucideIcon
   superAdminOnly?: boolean
-  attention?: "orders" | "support" | "suppliers" | "products"
+  attention?: "orders" | "support" | "suppliers" | "products" | "withdrawals"
 }
 
 interface AdminNavGroup {
@@ -50,6 +51,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     labelKey: "admin.navTransactions",
     items: [
       { labelKey: "admin.orders", href: "/admin/orders", icon: ClipboardList, attention: "orders" },
+      { labelKey: "admin.withdrawals", href: "/admin/withdrawals", icon: Wallet, attention: "withdrawals" },
       { labelKey: "admin.payment", href: "/admin/payment-channels", icon: CreditCard },
     ],
   },

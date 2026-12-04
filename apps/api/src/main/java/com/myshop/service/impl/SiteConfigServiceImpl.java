@@ -11,6 +11,7 @@ import com.myshop.repository.SiteConfigRepository;
 import com.myshop.repository.UserNumberSequenceRepository;
 import com.myshop.repository.UserRepository;
 import com.myshop.service.SiteConfigService;
+import com.myshop.service.WithdrawalSettings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -56,8 +57,9 @@ public class SiteConfigServiceImpl implements SiteConfigService {
             // 系统参数
             "order_expire_minutes", "rate_limit_per_second",
             "login_duration_days", "low_stock_attention_enabled",
-            // 余额充值
-            "recharge_enabled", "recharge_min_amount", "recharge_max_amount"
+            // 余额财务配置
+            "recharge_enabled", "recharge_min_amount", "recharge_max_amount",
+            WithdrawalSettings.ENABLED, WithdrawalSettings.MIN, WithdrawalSettings.MAX
     );
 
     /** F15: CSS 危险模式 — 用于过滤 custom_css 中的 XSS 向量 */
@@ -122,7 +124,9 @@ public class SiteConfigServiceImpl implements SiteConfigService {
     @Override
     @Transactional
     public void updateConfigs(List<Map<String, String>> configs) {
-        validateRechargeConfiguration(configs);
+        validateFinanceConfiguration(configs, "recharge", "充值", "false", "10.00", "5000.00");
+        validateFinanceConfiguration(configs, "withdrawal", "提现", "true",
+                WithdrawalSettings.DEFAULT_MIN, WithdrawalSettings.DEFAULT_MAX);
         int lastFavicon = -1;
         for (int i = 0; i < configs.size(); i++) if ("favicon_url".equals(configs.get(i).get("config_key"))) lastFavicon = i;
         var faviconReferences = lastFavicon < 0 || mediaAssets == null ? null
@@ -140,6 +144,7 @@ public class SiteConfigServiceImpl implements SiteConfigService {
             if (com.myshop.config.RiskConfigPolicy.isRiskKey(key)) {
                 value = com.myshop.config.RiskConfigPolicy.validateSiteConfigValue(key, value);
             }
+            if (WithdrawalSettings.ENABLED.equals(key)) value = validateBooleanConfig(value, "提现开关");
             if ("login_duration_days".equals(key)) value = validateLoginDuration(value);
             if ("low_stock_attention_enabled".equals(key)) value = validateBooleanConfig(value, "库存提醒开关");
             // F15: custom_css 写入时也做安全过滤
@@ -151,6 +156,7 @@ public class SiteConfigServiceImpl implements SiteConfigService {
                     .orElseGet(() -> {
                         SiteConfig c = new SiteConfig();
                         c.setConfigKey(key);
+                        if (key.startsWith("withdrawal_")) c.setConfigGroup("finance");
                         return c;
                     });
             if ("favicon_url".equals(key) && mediaAssets != null)
@@ -176,32 +182,49 @@ public class SiteConfigServiceImpl implements SiteConfigService {
         throw new BusinessException(ErrorCode.BAD_REQUEST, label + "配置无效");
     }
 
-    private void validateRechargeConfiguration(List<Map<String, String>> configs) {
-        if (configs == null) return;
+    private void validateFinanceConfiguration(List<Map<String, String>> configs, String prefix, String label,
+                                              String defaultEnabled, String defaultMin, String defaultMax) {
+        if (configs == null || configs.stream().noneMatch(item -> item != null
+                && item.get("config_key") != null && item.get("config_key").startsWith(prefix + "_"))) return;
+        String enabledKey = prefix + "_enabled";
+        String minKey = prefix + "_min_amount";
+        String maxKey = prefix + "_max_amount";
         Map<String, String> values = new HashMap<>();
-        for (String key : List.of("recharge_enabled", "recharge_min_amount", "recharge_max_amount")) {
-            values.put(key, siteConfigRepository.findByConfigKey(key).map(SiteConfig::getConfigValue)
-                    .orElse(key.equals("recharge_enabled") ? "false" : key.equals("recharge_min_amount") ? "10.00" : "5000.00"));
+        for (String key : List.of(enabledKey, minKey, maxKey)) {
+            var stored = prefix.equals("withdrawal")
+                    ? siteConfigRepository.findByConfigKeyForUpdate(key)
+                    : siteConfigRepository.findByConfigKey(key);
+            values.put(key, stored.map(SiteConfig::getConfigValue)
+                    .orElse(key.equals(enabledKey) ? defaultEnabled : key.equals(minKey) ? defaultMin : defaultMax));
         }
         for (Map<String, String> item : configs) {
             if (item == null) continue;
             String key = item.get("config_key");
             if (values.containsKey(key)) values.put(key, item.get("config_value"));
         }
-        String enabled = values.get("recharge_enabled");
+        String enabled = values.get(enabledKey);
         if (!"true".equalsIgnoreCase(enabled) && !"false".equalsIgnoreCase(enabled))
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "充值开关配置无效");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, label + "开关配置无效");
         BigDecimal minimum;
         BigDecimal maximum;
         try {
-            minimum = new BigDecimal(values.get("recharge_min_amount")).setScale(2, java.math.RoundingMode.UNNECESSARY);
-            maximum = new BigDecimal(values.get("recharge_max_amount")).setScale(2, java.math.RoundingMode.UNNECESSARY);
+            String min = values.get(minKey);
+            String max = values.get(maxKey);
+            if (prefix.equals("withdrawal") && (!validWithdrawalLimit(min) || !validWithdrawalLimit(max))) {
+                throw new NumberFormatException();
+            }
+            minimum = new BigDecimal(min).setScale(2, java.math.RoundingMode.UNNECESSARY);
+            maximum = new BigDecimal(max).setScale(2, java.math.RoundingMode.UNNECESSARY);
         } catch (RuntimeException exception) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "充值金额限制最多支持两位小数");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, label + "金额限制最多支持两位小数");
         }
         BigDecimal supportedMax = new BigDecimal("9999999999.99");
         if (minimum.signum() <= 0 || maximum.compareTo(minimum) < 0 || maximum.compareTo(supportedMax) > 0)
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "充值最低和最高金额设置无效");
+            throw new BusinessException(ErrorCode.BAD_REQUEST, label + "最低和最高金额设置无效");
+    }
+
+    private boolean validWithdrawalLimit(String value) {
+        return value != null && value.matches("\\d{1,10}(\\.\\d{1,2})?");
     }
 
     @Override

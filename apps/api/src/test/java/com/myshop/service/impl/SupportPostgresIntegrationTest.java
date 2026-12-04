@@ -82,7 +82,9 @@ class SupportPostgresIntegrationTest {
         jdbc.update("DELETE FROM support_read_states"); jdbc.update("DELETE FROM support_attachments");
         jdbc.update("DELETE FROM support_activity"); jdbc.update("DELETE FROM support_messages");
         jdbc.update("DELETE FROM support_conversations");
-        jdbc.update("DELETE FROM after_sale_attachments"); jdbc.update("DELETE FROM after_sale_requests");
+        jdbc.update("DELETE FROM after_sale_attachments");
+        jdbc.update("DELETE FROM after_sale_messages");
+        jdbc.update("DELETE FROM after_sale_requests");
         jdbc.update("DELETE FROM orders");
     }
 

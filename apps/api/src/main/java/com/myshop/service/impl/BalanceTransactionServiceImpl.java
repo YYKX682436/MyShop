@@ -133,6 +133,25 @@ public class BalanceTransactionServiceImpl implements BalanceTransactionService 
         return balanceTransactionRepository.save(transaction);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public BalanceTransaction recordWithdrawal(UUID userId, BigDecimal amount, BigDecimal balanceBefore,
+                                               BigDecimal balanceAfter, UUID operatorId, boolean refund) {
+        BigDecimal delta = refund ? amount : amount.negate();
+        validateLedgerValues(amount, delta, balanceBefore, balanceAfter);
+
+        BalanceTransaction transaction = new BalanceTransaction();
+        transaction.setUserId(userId);
+        transaction.setType(refund ? BalanceTransactionType.WITHDRAWAL_REFUND : BalanceTransactionType.WITHDRAWAL);
+        transaction.setAmount(amount);
+        transaction.setDelta(delta);
+        transaction.setBalanceBefore(balanceBefore);
+        transaction.setBalanceAfter(balanceAfter);
+        transaction.setOperatorId(operatorId);
+        // The request and support event immediately reference this ledger row through JDBC.
+        return balanceTransactionRepository.saveAndFlush(transaction);
+    }
+
     private void validateLedgerValues(BigDecimal amount, BigDecimal delta,
                                       BigDecimal balanceBefore, BigDecimal balanceAfter) {
         if (amount.signum() <= 0 || delta.signum() == 0

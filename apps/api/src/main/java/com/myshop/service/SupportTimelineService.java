@@ -38,7 +38,7 @@ public class SupportTimelineService {
               r.id AS request_id,r.reason,r.rejection_reason,r.submitted_at,
               e.status AS supplier_status,e.reply AS supplier_reply,
               se.event_type,se.manual_delivery,se.amount AS event_amount,se.direction,se.balance_transaction_id,se.balance_after,
-              se.target_level_name,se.order_id AS event_order_id,
+              se.target_level_name,se.order_id AS event_order_id,se.reject_reason AS withdrawal_reject_reason,
               target_order.id AS target_order_id,target_order.order_no,target_order.status AS order_status,
               target_order.actual_amount,refund_ledger.id AS refund_ledger_id,refund_ledger.amount AS ledger_amount
             FROM support_activity a
@@ -567,6 +567,7 @@ public class SupportTimelineService {
             row.put("event_type", rs.getString("event_type")); row.put("amount", rs.getBigDecimal("event_amount"));
             row.put("manual_delivery", rs.getBoolean("manual_delivery"));
             row.put("direction", rs.getString("direction")); row.put("ledger_id", rs.getObject("balance_transaction_id", UUID.class));
+            row.put("reject_reason", rs.getString("withdrawal_reject_reason"));
             row.put("balance_after", rs.getBigDecimal("balance_after")); row.put("level_name", rs.getString("target_level_name"));
         }
         UUID noticeId = rs.getObject("source_announcement_id", UUID.class);
@@ -739,7 +740,7 @@ public class SupportTimelineService {
         args.add(current == null ? MAIN_SCOPE : current);
         String sites = current == null ? "(c.site_scope=? OR (c.site_id IS NOT NULL AND EXISTS (SELECT 1 FROM subsites dormant WHERE dormant.id=c.site_id AND dormant.enabled=false)) "
                 + "OR EXISTS (SELECT 1 FROM support_system_events account_event WHERE account_event.conversation_id=c.id "
-                + "AND account_event.source_type IN ('ACCOUNT_PAYMENT','BALANCE_TRANSACTION')) )"
+                + "AND account_event.source_type IN ('ACCOUNT_PAYMENT','BALANCE_TRANSACTION','WITHDRAWAL')) )"
                 : "c.site_scope=?";
         if (current == null) args.set(1, MAIN_SCOPE);
         return jdbc.query("SELECT c.id,c.site_id,c.user_id,c.guest_token_hash FROM support_conversations c WHERE c.order_id IS NULL AND "
@@ -856,7 +857,7 @@ public class SupportTimelineService {
                 + "(SELECT 1 FROM subsites dormant WHERE dormant.id=src.site_id AND dormant.enabled=false) "
                 + "AND (src.order_id IS NOT NULL OR (a.source_type='SYSTEM_RESULT' AND EXISTS "
                 + "(SELECT 1 FROM support_system_events account_event WHERE account_event.id=a.source_id "
-                + "AND account_event.source_type IN ('ACCOUNT_PAYMENT','BALANCE_TRANSACTION'))) OR "
+                + "AND account_event.source_type IN ('ACCOUNT_PAYMENT','BALANCE_TRANSACTION','WITHDRAWAL'))) OR "
                 + "(a.source_type='SUPPORT_MESSAGE' AND EXISTS (SELECT 1 FROM support_messages contextual_message "
                 + "WHERE contextual_message.id=a.source_id AND contextual_message.order_id IS NOT NULL)))))";
     }
@@ -889,6 +890,9 @@ public class SupportTimelineService {
         String event = (String) latest.get("event_type");
         BigDecimal amount = latest.get("amount") instanceof BigDecimal value ? value : null;
         String money = amount == null ? "" : " ¥" + amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
+        if ("WITHDRAWAL_SUBMITTED".equals(event)) return "收到提现申请" + money;
+        if ("WITHDRAWAL_COMPLETED".equals(event)) return "提现已打款" + money;
+        if ("WITHDRAWAL_REJECTED".equals(event)) return "提现已驳回，款项已退回余额" + money;
         if ("RECHARGE_CREDITED".equals(event)) return "充值到账" + money;
         if ("LEVEL_UPGRADE_COMPLETED".equals(event)) return "等级升级成功：" + latest.getOrDefault("level_name", "会员等级");
         if ("LEVEL_UPGRADE_RECOVERED".equals(event)) return "等级升级未完成，金额已转入余额" + money;

@@ -17,7 +17,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 
 /**
- * Private storage for after-sale evidence. It deliberately has no MVC
+ * Storage for private files. It deliberately has no MVC
  * resource handler; every read must pass through database ownership checks.
  */
 @Slf4j

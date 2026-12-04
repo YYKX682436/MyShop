@@ -192,8 +192,11 @@ export default function MyPage() {
     && accountOverview !== null
     && (accountOverview.has_higher_level || accountOverview.is_highest_level)
   const balanceLabel = user.unlimited ? "∞" : formatYuan(user.balance)
+  const rechargeAvailable = accountOverview?.recharge_enabled === true
+  const withdrawalAvailable = accountOverview?.withdrawal_enabled === true
+  const hasBalanceAction = rechargeAvailable || withdrawalAvailable
   const balanceIsHistoryLink = !user.unlimited && user.role === "USER"
-    && accountOverview !== null && !accountOverview.recharge_enabled
+    && accountOverview !== null && !hasBalanceAction
 
   return (
     <div className="account-page -mt-2 space-y-3 sm:space-y-4">
@@ -262,9 +265,9 @@ export default function MyPage() {
               <p className="min-w-0 truncate text-2xl font-semibold tracking-tight text-foreground tabular-nums">{balanceLabel}</p>
             )}
           </div>
-          {!user.unlimited && accountOverview?.recharge_enabled && (
+          {!user.unlimited && user.role === "USER" && hasBalanceAction && (
             <Link href="/my/balance" className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-control bg-primary/10 px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-              {t("my.recharge")}
+              {t(rechargeAvailable && withdrawalAvailable ? "my.balanceActions" : rechargeAvailable ? "my.recharge" : "my.withdraw")}
             </Link>
           )}
         </div>

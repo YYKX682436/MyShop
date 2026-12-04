@@ -15,5 +15,7 @@ public interface SiteConfigRepository extends JpaRepository<SiteConfig, UUID> {
     @org.springframework.data.jpa.repository.Query("select c from SiteConfig c where c.configKey = :key")
     Optional<SiteConfig> findByConfigKeyForUpdate(@org.springframework.data.repository.query.Param("key") String configKey);
 
+    List<SiteConfig> findByConfigKeyIn(List<String> keys);
+
     List<SiteConfig> findByConfigGroup(String configGroup);
 }
