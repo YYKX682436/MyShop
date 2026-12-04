@@ -35,6 +35,8 @@ import type {
   AccountTransaction,
   AccountPaymentCreateResult,
   UserAccountOverview,
+  WithdrawalRequest,
+  WithdrawalStatus,
   ProductPriceCheck,
   AdminOperationLogDetail,
   UserNumberConfig,
@@ -470,7 +472,8 @@ export interface SupportActivity {
   ledger_id?: string | null
   order_status?: string
   supplier_status?: number
-  event_type?: "RECHARGE_CREDITED" | "LEVEL_UPGRADE_COMPLETED" | "LEVEL_UPGRADE_RECOVERED" | "BALANCE_ADJUSTMENT" | "ORDER_DELIVERED"
+  reject_reason?: string | null
+  event_type?: "WITHDRAWAL_SUBMITTED" | "WITHDRAWAL_COMPLETED" | "WITHDRAWAL_REJECTED" | "RECHARGE_CREDITED" | "LEVEL_UPGRADE_COMPLETED" | "LEVEL_UPGRADE_RECOVERED" | "BALANCE_ADJUSTMENT" | "ORDER_DELIVERED"
   manual_delivery?: boolean
   amount?: number | null
   direction?: "NONE" | "CREDIT" | "DEBIT"
@@ -576,6 +579,46 @@ export const userApi = {
     formData.append("client_key", clientKey)
     attachments.forEach(file => formData.append("attachments", file, file.name))
     return uploadRequest<AfterSaleView>(`/user/orders/${encodeURIComponent(orderId)}/after-sale/messages`, formData)
+  },
+}
+
+const userWithdrawalPath = "/user/account/withdrawals"
+const adminWithdrawalPath = "/admin/withdrawals"
+
+export const withdrawalApi = {
+  list: (page = 1, signal?: AbortSignal) =>
+    request<PaginatedData<WithdrawalRequest>>(`${userWithdrawalPath}?page=${page}`, { signal }),
+  submit: (amount: string, payee: string, qr: File | string) => {
+    const form = new FormData()
+    form.append("amount", amount)
+    form.append("payee_name", payee)
+    if (typeof qr === "string") form.append("reuse_id", qr)
+    else form.append("qr", qr)
+    return uploadRequest<WithdrawalRequest>(userWithdrawalPath, form)
+  },
+  cancel: (id: string) => request<WithdrawalRequest>(
+    `${userWithdrawalPath}/${encodeURIComponent(id)}/cancel`, { method: "POST" },
+  ),
+  adminList: (status: WithdrawalStatus, page = 1, signal?: AbortSignal) =>
+    request<PaginatedData<WithdrawalRequest>>(`${adminWithdrawalPath}?${buildQuery({ status, page })}`, { signal }),
+  complete: (id: string) => request<WithdrawalRequest>(
+    `${adminWithdrawalPath}/${encodeURIComponent(id)}/complete`, { method: "POST" },
+  ),
+  reject: (id: string, reason: string) => request<WithdrawalRequest>(
+    `${adminWithdrawalPath}/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) },
+  ),
+  qr: async (id: string, admin: boolean, signal?: AbortSignal) => {
+    const path = admin ? adminWithdrawalPath : userWithdrawalPath
+    const headers: Record<string, string> = {}
+    const token = getSessionToken()
+    if (token) headers["X-Session-Token"] = token
+    const response = await fetch(`${API_BASE}${path}/${encodeURIComponent(id)}/qr`, {
+      cache: "no-store", credentials: "include", headers, signal,
+    })
+    if (!response.ok) throw new Error("收款码加载失败")
+    const blob = await response.blob()
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(blob.type)) throw new Error("收款码格式无效")
+    return blob
   },
 }
 

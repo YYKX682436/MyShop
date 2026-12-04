@@ -32,7 +32,8 @@ function AdminNavLink({ item }: { item: AdminNavItem }) {
   const attentionCount = item.attention === "orders" ? summary.orders_total
     : item.attention === "support" ? summary.support_total
       : item.attention === "suppliers" ? summary.supplier_needs_attention
-        : item.attention === "products" ? summary.low_stock_products : 0
+        : item.attention === "products" ? summary.low_stock_products
+          : item.attention === "withdrawals" ? summary.withdrawals_pending : 0
   const attentionLabel = attentionCount > 99 ? "99+" : String(attentionCount)
 
   return (
@@ -49,7 +50,7 @@ function AdminNavLink({ item }: { item: AdminNavItem }) {
         {attentionCount > 0 && (
           <span
             role="status"
-            data-testid="admin-orders-attention-badge"
+            data-testid={item.attention === "withdrawals" ? "admin-withdrawals-attention-badge" : "admin-orders-attention-badge"}
             title={`${t(item.labelKey)}: ${attentionLabel}`}
             aria-label={`${t(item.labelKey)}: ${attentionLabel}`}
             className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:min-w-3 group-data-[collapsible=icon]:px-0.5 group-data-[collapsible=icon]:py-0.5"

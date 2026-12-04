@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "migration_count": 75,
-  "latest_migration_version": "75",
+  "migration_count": 76,
+  "latest_migration_version": "76",
   "tables": {
     "backup_settings": ["id", "enabled", "encrypted_password"],
     "media_public_aliases": ["filename", "asset_id", "storage_path"],
@@ -35,7 +35,8 @@
     "support_activity": ["seq", "conversation_id", "source_type", "source_id", "happened_at", "notify_customer", "notify_admin", "legacy"],
     "support_read_states": ["id", "conversation_id", "viewer_type", "viewer_user_id", "read_seq", "read_at"],
     "support_activity_receipts": ["conversation_id", "seq", "viewer_type", "viewer_user_id", "reader_key", "read_at"],
-    "support_system_events": ["id", "source_type", "source_id", "event_type", "conversation_id", "user_id", "site_id", "order_id", "amount", "direction", "balance_transaction_id", "balance_after", "target_level_id", "target_level_name", "happened_at", "created_at", "manual_delivery"],
+    "support_system_events": ["id", "source_type", "source_id", "event_type", "conversation_id", "user_id", "site_id", "order_id", "amount", "direction", "balance_transaction_id", "balance_after", "target_level_id", "target_level_name", "happened_at", "created_at", "manual_delivery", "withdrawal_id", "reject_reason"],
+    "withdrawal_requests": ["id", "user_id", "site_id", "amount", "payee_name", "qr_storage_key", "qr_content_type", "qr_file_size", "qr_original_filename", "status", "reject_reason", "withdraw_transaction_id", "refund_transaction_id", "handled_by", "handled_at", "created_at", "updated_at"],
     "site_announcement_popup_receipts": ["announcement_id", "user_id", "guest_token_hash", "publish_version", "period", "closed_at"],
     "site_announcements": ["id", "site_id", "site_scope", "source_key", "title", "body", "status", "publish_version", "published_at", "audience_type", "audience_level_ids", "audience_include_guests", "audience_user_ids", "show_in_messages", "show_as_popup", "popup_frequency", "create_key", "create_fingerprint"],
     "site_announcement_reads": ["id", "announcement_id", "user_id", "guest_token_hash", "read_version", "read_at"],
@@ -140,6 +141,10 @@
     "idx_manual_stocks_product_attention",
     "idx_supplier_purchases_attention",
     "idx_supplier_aftercare_attention",
+    "uq_withdrawal_requests_pending_user",
+    "idx_withdrawal_requests_status_created",
+    "idx_withdrawal_requests_user_created",
+    "uq_support_system_events_withdrawal_type",
     "idx_supplier_mapping_attention"
   ]
 }

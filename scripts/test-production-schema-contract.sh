@@ -44,7 +44,19 @@ assert contract["tables"]["products"] == [
 assert "account_payment_transaction_id" in contract["tables"]["payment_attempts"]
 assert "account_payment_transactions" in contract["tables"]
 assert "upgrade_rank" in contract["tables"]["user_levels"]
-assert "manual_delivery" in contract["tables"]["support_system_events"]
+assert {"manual_delivery", "withdrawal_id", "reject_reason"}.issubset(contract["tables"]["support_system_events"])
+assert contract["tables"]["withdrawal_requests"] == [
+    "id", "user_id", "site_id", "amount", "payee_name", "qr_storage_key", "qr_content_type",
+    "qr_file_size", "qr_original_filename", "status", "reject_reason", "withdraw_transaction_id",
+    "refund_transaction_id", "handled_by", "handled_at", "created_at", "updated_at",
+]
+for required_index in (
+    "uq_withdrawal_requests_pending_user",
+    "idx_withdrawal_requests_status_created",
+    "idx_withdrawal_requests_user_created",
+    "uq_support_system_events_withdrawal_type",
+):
+    assert required_index in contract["indexes"], f"missing withdrawal index: {required_index}"
 assert "subsite_level_upgrade_rules" in contract["tables"]
 for required_index in (
     "uq_user_levels_upgrade_rank",

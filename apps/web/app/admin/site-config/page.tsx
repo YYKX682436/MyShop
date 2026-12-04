@@ -195,14 +195,18 @@ export default function AdminSiteConfigPage() {
   }
   const getBool = (key: string) => getValue(key) === "true"
   const handleSave = async () => {
-    const rechargeMin = Number(getValue("recharge_min_amount") || "10")
-    const rechargeMax = Number(getValue("recharge_max_amount") || "5000")
-    if (!Number.isFinite(rechargeMin) || !Number.isFinite(rechargeMax)
-      || rechargeMin <= 0 || rechargeMax < rechargeMin || rechargeMax > 9999999999.99
-      || !/^\d+(\.\d{1,2})?$/.test(getValue("recharge_min_amount") || "10")
-      || !/^\d+(\.\d{1,2})?$/.test(getValue("recharge_max_amount") || "5000")) {
-      toast.error(t("admin.rechargeAmountInvalid"))
-      return
+    for (const [prefix, minimum, errorKey] of [
+      ["recharge", "10.00", "admin.rechargeAmountInvalid"],
+      ["withdrawal", "1.00", "admin.withdrawalAmountInvalid"],
+    ] as const) {
+      const min = configMap[`${prefix}_min_amount`] ?? minimum
+      const max = configMap[`${prefix}_max_amount`] ?? "5000.00"
+      const validAmount = /^\d+(\.\d{1,2})?$/
+      if (!validAmount.test(min) || !validAmount.test(max)
+        || Number(min) <= 0 || Number(max) < Number(min) || Number(max) > 9999999999.99) {
+        toast.error(t(errorKey))
+        return
+      }
     }
     const version = settingsVersion.current
     setSaving(true)
@@ -404,6 +408,19 @@ export default function AdminSiteConfigPage() {
               <div className="grid gap-5 sm:grid-cols-2">
                 <label className="flex flex-col gap-1.5 text-sm font-medium"><span>{t("admin.rechargeMin")}</span><Input type="number" min="0.01" step="0.01" value={getValue("recharge_min_amount") || "10.00"} onChange={(event) => setValue("recharge_min_amount", event.target.value || "10.00")} disabled={saving || refreshing} /></label>
                 <label className="flex flex-col gap-1.5 text-sm font-medium"><span>{t("admin.rechargeMax")}</span><Input type="number" min="0.01" step="0.01" value={getValue("recharge_max_amount") || "5000.00"} onChange={(event) => setValue("recharge_max_amount", event.target.value || "5000.00")} disabled={saving || refreshing} /></label>
+              </div>
+              {saveButton}
+            </div>
+          </SettingsSection>
+          <SettingsSection title={t("admin.withdrawalTitle")}>
+            <div className="max-w-2xl space-y-5">
+              <div className="flex items-center justify-between gap-4 rounded-control border border-border-subtle bg-surface-muted/60 px-3.5 py-3">
+                <span className="text-sm font-medium">{t("admin.withdrawalEnabled")}</span>
+                <Switch checked={getValue("withdrawal_enabled") !== "false"} onCheckedChange={(checked) => setValue("withdrawal_enabled", String(checked))} disabled={saving || refreshing} aria-label={t("admin.withdrawalEnabled")} />
+              </div>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5 text-sm font-medium"><span>{t("admin.withdrawalMin")}</span><Input type="number" min="0.01" step="0.01" value={configMap.withdrawal_min_amount ?? "1.00"} onChange={(event) => setValue("withdrawal_min_amount", event.target.value)} disabled={saving || refreshing} /></label>
+                <label className="flex flex-col gap-1.5 text-sm font-medium"><span>{t("admin.withdrawalMax")}</span><Input type="number" min="0.01" step="0.01" value={configMap.withdrawal_max_amount ?? "5000.00"} onChange={(event) => setValue("withdrawal_max_amount", event.target.value)} disabled={saving || refreshing} /></label>
               </div>
               {saveButton}
             </div>

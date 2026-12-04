@@ -10,9 +10,12 @@ import { Button } from "@/components/ui/button"
 import { useAuth, useLocale } from "@/lib/context"
 import { detectPaymentDevice, formatDateTime, formatYuan } from "@/lib/utils"
 import { getApiErrorMessage, paymentApi, requestOrThrow, userAccountApi, userApi } from "@/services/api"
+import { WithdrawalPanel } from "./withdrawal-panel"
 import type { AccountPaymentCreateResult, AccountTransaction, BalanceTransaction, PublicPaymentChannel } from "@/types"
 
 function transactionLabel(type: BalanceTransaction["type"], t: (key: import("@/lib/i18n").TranslationKey) => string) {
+  if (type === "WITHDRAWAL") return t("my.balanceTypeWithdrawal")
+  if (type === "WITHDRAWAL_REFUND") return t("my.balanceTypeWithdrawalRefund")
   if (type === "RECHARGE") return t("my.balanceTypeRecharge")
   if (type === "ORDER_PAYMENT") return t("my.balanceTypeOrder")
   if (type === "REFUND") return t("my.balanceTypeRefund")
@@ -33,6 +36,7 @@ export default function MyBalancePage() {
   const { user, isLoggedIn, authLoaded, setUser } = useAuth()
   const userId = user?.id
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof userAccountApi.getOverview>> | null>(null)
+  const [mode, setMode] = useState("recharge")
   const [channels, setChannels] = useState<PublicPaymentChannel[]>([])
   const [selectedChannel, setSelectedChannel] = useState("")
   const [amount, setAmount] = useState("")
@@ -72,7 +76,7 @@ export default function MyBalancePage() {
       : userAccountApi.getBalanceTransactions({ page: 1, page_size: 20 }).then(result => ({ result, page: 1, id: null }))
     Promise.all([
       requestOrThrow(() => userAccountApi.getOverview()),
-      requestOrThrow(() => paymentApi.getChannels()),
+      paymentApi.getChannels().catch(() => []),
       historyRequest,
     ]).then(([nextOverview, nextChannels, locatedHistory]) => {
       if (cancelled) return
@@ -176,17 +180,34 @@ export default function MyBalancePage() {
     } finally { setBusy(false) }
   }
 
+  const onWithdrawalBalanceChanged = () => {
+    void refreshProfile().catch(() => {})
+    void loadHistory(1).catch(() => {})
+  }
+
   if (!authLoaded || loading) return <div className="account-page space-y-4"><div className="h-8 w-36 animate-pulse rounded-full bg-foreground/[0.07]" /><div className="h-40 animate-pulse rounded-card bg-foreground/[0.05]" /></div>
-  if (!isLoggedIn || !user) return <div className="account-page space-y-4"><h1 className="text-2xl font-semibold">{t("my.rechargeTitle")}</h1><Link className="text-sm text-primary underline" href="/login?redirect=/my/balance">{t("nav.login")}</Link></div>
+  if (!isLoggedIn || !user) return <div className="account-page space-y-4"><h1 className="text-2xl font-semibold">{t("my.balanceTitle")}</h1><Link className="text-sm text-primary underline" href="/login?redirect=/my/balance">{t("nav.login")}</Link></div>
+
+  const ordinaryUser = user.role === "USER" && !user.unlimited
+  const canRecharge = ordinaryUser && !!overview?.recharge_enabled
+  const canWithdraw = ordinaryUser && !!overview?.withdrawal_enabled
+  const showRecharge = canRecharge && (!canWithdraw || mode === "recharge")
 
   return (
     <div className="account-page space-y-4 sm:space-y-5">
       <header className="flex items-center gap-3">
         <Link href="/my" className="inline-flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground" aria-label={t("my.backToAccount")}><ArrowLeft className="size-5" aria-hidden="true" /></Link>
-        <div><h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("my.rechargeTitle")}</h1><p className="text-xs text-muted-foreground">{t("my.balance")}: {user.unlimited ? "∞" : formatYuan(user.balance)}</p></div>
+        <div><h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("my.balanceTitle")}</h1><p className="text-xs text-muted-foreground">{t("my.balance")}: {user.unlimited ? "∞" : formatYuan(user.balance)}</p></div>
       </header>
 
-      {overview?.recharge_enabled && !user.unlimited && (
+      {canRecharge && canWithdraw && (
+        <div role="group" aria-label={t("my.balanceActions")} className="inline-flex gap-1 rounded-control bg-muted p-1">
+          <Button type="button" size="sm" variant={mode === "recharge" ? "secondary" : "ghost"} aria-pressed={mode === "recharge"} onClick={() => setMode("recharge")}>{t("my.recharge")}</Button>
+          <Button type="button" size="sm" variant={mode === "withdraw" ? "secondary" : "ghost"} aria-pressed={mode === "withdraw"} onClick={() => setMode("withdraw")}>{t("my.withdraw")}</Button>
+        </div>
+      )}
+
+      {overview && showRecharge && (
         <section className="content-surface space-y-5 rounded-card p-4 sm:p-5">
           <form action="/api/user/account/recharges" method="post" onSubmit={(event) => void submitRecharge(event)} className="space-y-5" aria-labelledby="recharge-heading">
             <h2 id="recharge-heading" className="sr-only">{t("my.rechargeTitle")}</h2>
@@ -219,7 +240,11 @@ export default function MyBalancePage() {
         </section>
       )}
 
-          {!overview?.recharge_enabled && !user.unlimited && <p className="text-sm text-muted-foreground">{t("my.rechargeUnavailable")}</p>}
+      {overview && ordinaryUser && (
+        <WithdrawalPanel key={user.id} enabled={canWithdraw && !showRecharge}
+          min={overview.withdrawal_min_amount} max={overview.withdrawal_max_amount}
+          balance={user.balance} onBalanceChanged={onWithdrawalBalanceChanged} />
+      )}
 
       <section id="history" className="space-y-3 scroll-mt-20">
         <h2 className="text-lg font-semibold text-foreground">{t("my.balanceHistory")}</h2>
@@ -229,7 +254,8 @@ export default function MyBalancePage() {
               <li id={`balance-entry-${item.id}`} key={item.id} className={`flex min-w-0 items-center justify-between gap-3 rounded-control py-3 transition-colors ${item.id === focusedLedger ? "bg-primary/5 px-3 ring-1 ring-primary/25" : ""}`}>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">{transactionLabel(item.type, t)}</p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.reason || transactionLabel(item.type, t)}</p>
+                  {(item.reason || (item.type !== "WITHDRAWAL" && item.type !== "WITHDRAWAL_REFUND"))
+                    && <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.reason || transactionLabel(item.type, t)}</p>}
                   <time className="mt-1 block text-[11px] text-muted-foreground" dateTime={item.created_at}>{formatDateTime(item.created_at, locale)}</time>
                 </div>
                 <span className={`shrink-0 text-sm font-semibold tabular-nums ${item.delta > 0 ? "text-emerald-600 dark:text-emerald-400" : item.delta < 0 ? "text-foreground" : "text-muted-foreground"}`}>{transactionDelta(item)}</span>

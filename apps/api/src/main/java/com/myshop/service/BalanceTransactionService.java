@@ -42,5 +42,8 @@ public interface BalanceTransactionService {
                                     String reason,
                                     UUID operatorId);
 
+    BalanceTransaction recordWithdrawal(UUID userId, BigDecimal amount, BigDecimal balanceBefore,
+                                        BigDecimal balanceAfter, UUID operatorId, boolean refund);
+
     Page<BalanceTransaction> listByUser(UUID userId, Pageable pageable);
 }

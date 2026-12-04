@@ -355,6 +355,7 @@ export interface AdminAttentionSummary {
   support_pending: number
   supplier_needs_attention: number
   low_stock_products: number
+  withdrawals_pending: number
   total: number
 }
 
@@ -985,7 +986,7 @@ export interface AdministratorOperationLog {
   created_at: string
 }
 
-export type BalanceTransactionType = 'ADMIN_ADJUSTMENT' | 'RECHARGE' | 'ORDER_PAYMENT' | 'REFUND' | 'SUBSITE_OPENING' | 'SUBSITE_PROFIT' | 'SUBSITE_PROFIT_REVERSAL' | 'LEVEL_UPGRADE' | 'SUBSITE_UPGRADE_PROFIT'
+export type BalanceTransactionType = 'ADMIN_ADJUSTMENT' | 'RECHARGE' | 'ORDER_PAYMENT' | 'REFUND' | 'SUBSITE_OPENING' | 'SUBSITE_PROFIT' | 'SUBSITE_PROFIT_REVERSAL' | 'LEVEL_UPGRADE' | 'SUBSITE_UPGRADE_PROFIT' | 'WITHDRAWAL' | 'WITHDRAWAL_REFUND'
 
 export type AccountPaymentType = 'RECHARGE' | 'LEVEL_UPGRADE'
 export type AccountPaymentStatus = 'PENDING' | 'COMPLETED' | 'RECOVERED' | 'FAILED' | 'EXPIRED'
@@ -1004,6 +1005,9 @@ export interface UserAccountOverview {
   recharge_enabled: boolean
   recharge_min_amount: number
   recharge_max_amount: number
+  withdrawal_enabled: boolean
+  withdrawal_min_amount: number
+  withdrawal_max_amount: number
   balance: number | null
   current_level_name: string | null
   current_upgrade_rank: number
@@ -1051,6 +1055,23 @@ export interface ProductPriceCheck {
   current_level_name: string
   current_price: number
   levels: ProductLevelPrice[]
+}
+
+export type WithdrawalStatus = "PENDING" | "COMPLETED" | "REJECTED" | "CANCELLED"
+
+export interface WithdrawalRequest {
+  id: string
+  user_id: string
+  username: string
+  amount: number
+  payee_name: string
+  status: WithdrawalStatus
+  reject_reason: string | null
+  withdraw_transaction_id: string
+  refund_transaction_id: string | null
+  conversation_id: string
+  created_at: string
+  handled_at: string | null
 }
 
 export interface BalanceTransaction {

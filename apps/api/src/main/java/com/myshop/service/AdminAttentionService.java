@@ -141,7 +141,9 @@ public class AdminAttentionService {
 
         long orderTotal = number(orders.get("total"));
         long supportTotal = support.getOrDefault("total", 0L);
-        long total = orderTotal + supportTotal + supplierMappings + lowStockProducts;
+        long withdrawalsPending = jdbc.queryForObject(
+                "SELECT count(*) FROM withdrawal_requests WHERE status='PENDING'", Long.class);
+        long total = orderTotal + supportTotal + supplierMappings + lowStockProducts + withdrawalsPending;
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orders_total", orderTotal);
         result.put("after_sale_needs_attention", number(orders.get("after_sale")));
@@ -154,6 +156,7 @@ public class AdminAttentionService {
         result.put("support_pending", support.getOrDefault("pending", 0L));
         result.put("supplier_needs_attention", supplierMappings);
         result.put("low_stock_products", lowStockProducts);
+        result.put("withdrawals_pending", withdrawalsPending);
         result.put("total", total);
         return result;
     }
