@@ -17,21 +17,9 @@ public interface ProductLevelPriceOverrideRepository extends JpaRepository<Produ
 
     List<ProductLevelPriceOverride> findByProductId(UUID productId);
 
-    long countByUserLevelId(UUID userLevelId);
-
     @Modifying
     @Query("DELETE FROM ProductLevelPriceOverride o WHERE o.userLevelId = :userLevelId")
     int deleteByUserLevelId(@Param("userLevelId") UUID userLevelId);
-
-    @Modifying
-    @Query("DELETE FROM ProductLevelPriceOverride o WHERE o.productId = :productId "
-            + "AND o.specId IS NULL")
-    int deleteProductLevelOverrides(@Param("productId") UUID productId);
-
-    @Modifying
-    @Query("DELETE FROM ProductLevelPriceOverride o WHERE o.productId = :productId "
-            + "AND o.specId IS NOT NULL")
-    int deleteSpecLevelOverrides(@Param("productId") UUID productId);
 
     @Modifying
     @Query("DELETE FROM ProductLevelPriceOverride o WHERE o.specId = :specId")

@@ -54,8 +54,8 @@ the matching Compose file and production helpers installed. Ordinarily the
 manifest is produced by CI; the one-time owner-approved exception below permits
 a locally built manifest for the November 17, 2026 first installation.
 Set the three wrapper variables above. The environment must include the real
-`SITE_DOMAIN`, matching HTTPS `PUBLIC_SITE_URL`, `ACME_EMAIL`, fresh database
-and JWT secrets, and the first administrator's bootstrap credentials.
+`SITE_DOMAIN`, matching HTTPS `PUBLIC_SITE_URL`, `ACME_EMAIL`, a fresh database
+password, and the first administrator's bootstrap credentials.
 
 Before running it, stop and disable the old storage and Docker maintenance
 timers, wait for any old maintenance process, and install the complete helper

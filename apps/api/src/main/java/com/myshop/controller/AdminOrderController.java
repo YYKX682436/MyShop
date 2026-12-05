@@ -12,10 +12,7 @@ import com.myshop.service.AdminOrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Arrays;
-import java.util.List;
 
 import java.util.UUID;
 
@@ -62,15 +59,6 @@ public class AdminOrderController {
                                              @Valid @RequestBody AdminAfterSaleRejectRequest request) {
         adminOrderService.rejectAfterSale(id, request.rejectionReason());
         return ApiResponse.success();
-    }
-
-    @PostMapping("/{id}/after-sale/messages")
-    public ApiResponse<?> replyAfterSale(@PathVariable UUID id,
-                                         @RequestParam(value = "client_key") UUID clientKey,
-                                         @RequestParam(value = "content", required = false) String content,
-                                         @RequestParam(value = "attachments", required = false) MultipartFile[] attachments) {
-        List<MultipartFile> files = attachments == null ? List.of() : Arrays.asList(attachments);
-        return ApiResponse.success(adminOrderService.replyAfterSale(id, content, files, clientKey));
     }
 
     @PostMapping("/{id}/after-sale/approve")

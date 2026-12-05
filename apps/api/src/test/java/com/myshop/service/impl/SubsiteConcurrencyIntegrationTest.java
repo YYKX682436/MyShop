@@ -33,14 +33,15 @@ class SubsiteConcurrencyIntegrationTest {
         r.add("spring.datasource.password",POSTGRES::getPassword); r.add("spring.datasource.driver-class-name",()->"org.postgresql.Driver"); r.add("spring.flyway.enabled",()->true);
         r.add("spring.jpa.hibernate.ddl-auto",()->"validate");
         r.add("app.public-site-url",()->"https://mc.mc520.top");
-        r.add("jwt.secret",()->"subsite-concurrency-integration-secret-at-least-64-bytes-long-2026");
+
         r.add("bootstrap.admin.username",()->""); r.add("bootstrap.admin.email",()->""); r.add("bootstrap.admin.password",()->"");
     }
     @Autowired JdbcTemplate jdbc;
     @Autowired SubsiteManagementService service;
     @Autowired AuthServiceImpl auth;
     @Autowired com.myshop.service.OrderAccessService orderAccess;
-    @Autowired com.myshop.utils.JwtUtils jwt;
+    @Autowired private com.myshop.service.AuthSessionService sessions;
+    @Autowired private com.myshop.repository.UserRepository sessionUsers;
     @Autowired org.springframework.web.context.WebApplicationContext webContext;
     @Autowired org.springframework.security.web.FilterChainProxy security;
     @Autowired com.myshop.config.SubsiteHostFilter hostFilter;
@@ -164,7 +165,7 @@ class SubsiteConcurrencyIntegrationTest {
             """,order,buyer,site,owner);
         var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(webContext)
                 .addFilters(hostFilter,security).build();
-        var cookie = new jakarta.servlet.http.Cookie("myshop_access_token",jwt.generateToken(owner,tag+"own","USER",0));
+        var cookie = new jakarta.servlet.http.Cookie("myshop_access_token",sessions.create(sessionUsers.findById(owner).orElseThrow()).value());
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         for (String path : List.of("customers", "orders")) {
             var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/subsite/"+path)

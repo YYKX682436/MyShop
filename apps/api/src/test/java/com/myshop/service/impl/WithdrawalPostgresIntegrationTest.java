@@ -83,7 +83,7 @@ class WithdrawalPostgresIntegrationTest {
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("upload.path", () -> ROOT.resolve("public").toString());
         registry.add("private-upload.path", () -> ROOT.resolve("private").toString());
-        registry.add("jwt.secret", () -> "withdrawal-integration-secret-with-at-least-sixty-four-characters-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("supplier.sync-initial-delay-ms", () -> "3600000");
     }

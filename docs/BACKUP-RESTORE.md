@@ -64,6 +64,6 @@ sudo rsync -a --chown=10001:10001 --chmod=D750,F640 private-uploads/ "$private_d
 
 核对 API 容器内挂载目标 `/app/uploads` 和 `/app/private-uploads`（或原配置的 `UPLOAD_PATH`、`PRIVATE_UPLOAD_PATH`），保持私有目录仅供已授权的 API 读取。若 `include_media=false`，请从独立媒体副本恢复数据库中引用的文件。
 
-启动前恢复原私有 `.env` 和相关配置，尤其是 **SUPPLIER_MASTER_KEY**（用于供应商密钥及已存备份密码）、**JWT_SECRET**、数据库连接信息及支付、域名配置。数据库角色密码须与新实例匹配。备份包中没有宿主机私有环境文件。
+启动前恢复原私有 `.env` 和相关配置，尤其是 **SUPPLIER_MASTER_KEY**（用于供应商密钥及已存备份密码）、数据库连接信息及支付、域名配置。数据库角色密码须与新实例匹配。备份包中没有宿主机私有环境文件。
 
 使用与备份版本匹配的 MyShop 镜像启动，检查 API 健康、超级管理员登录、历史订单及公开图片、私有附件的授权读取。确认验收完成后清理新服务器上本次解密工作目录内的明文压缩包、数据库快照与媒体副本，保留原加密备份。

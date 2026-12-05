@@ -1,12 +1,8 @@
 package com.myshop.service.impl;
 
-import com.myshop.entity.Order;
 import com.myshop.entity.SiteConfig;
 import com.myshop.exception.BusinessException;
-import com.myshop.repository.OrderItemRepository;
-import com.myshop.repository.OrderRepository;
 import com.myshop.repository.SiteConfigRepository;
-import com.myshop.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,8 +13,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
 import java.util.Optional;
-import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,20 +30,14 @@ class RiskConfigServiceImplTest {
     @Mock
     private SiteConfigRepository siteConfigRepository;
 
-    @Mock
-    private OrderRepository orderRepository;
 
-    @Mock
-    private OrderItemRepository orderItemRepository;
 
-    @Mock
-    private UserRepository userRepository;
 
     private RiskConfigServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new RiskConfigServiceImpl(siteConfigRepository, orderRepository, orderItemRepository, userRepository);
+        service = new RiskConfigServiceImpl(siteConfigRepository);
     }
 
     @Test
@@ -122,24 +110,6 @@ class RiskConfigServiceImplTest {
         assertEquals("true", saved.getValue().getConfigValue());
     }
 
-    @Test
-    void flaggedOrderResponseUsesBusinessOrderNumber() {
-        UUID orderId = UUID.randomUUID();
-        Order order = new Order();
-        order.setId(orderId);
-        order.setOrderNo(1000000001L);
-        order.setRiskFlagged(true);
-        var pageable = org.springframework.data.domain.PageRequest.of(0, 20);
-        when(orderRepository.findRiskFlaggedOrders(pageable))
-                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(order), pageable, 1));
-
-        var result = service.getFlaggedOrders(1, 20);
-        Map<?, ?> flagged = (Map<?, ?>) result.getList().get(0);
-
-        assertEquals(orderId, flagged.get("id"));
-        assertEquals(1000000001L, flagged.get("order_no"));
-        assertEquals(true, flagged.get("is_risk_flagged"));
-    }
 
     private static String retiredKey(String dimension) {
         return "max_" + "pending_orders_per_" + dimension;

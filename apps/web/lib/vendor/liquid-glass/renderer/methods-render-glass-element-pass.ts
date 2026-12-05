@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 import type { LiquidGlassRenderer } from './index'
 import type { GlassRenderState } from './methods-render-glass'
 import {
@@ -32,7 +33,7 @@ export const glassElementPassMethods = {
     backdropBbox?: { x: number; y: number; w: number; h: number } | null,
   ) {
     const gl = this.gl
-    const { el, sx, sy, sw, sh, radii, togglePressProgress, layerScale } = state
+    const { el, sx, sy, sw, sh, radii, layerScale } = state
 
     // --- GL state + bind backdrop texture (uBackdrop) ---
     gl.useProgram(this.elementProgram)

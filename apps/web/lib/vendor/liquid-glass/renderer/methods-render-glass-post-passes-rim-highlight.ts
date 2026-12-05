@@ -30,7 +30,7 @@ export function renderGlassRimHighlight(
   state: GlassRenderState
 ): void {
   const gl = renderer.gl
-  const { el, sx, sy, sw, sh, radii, togglePressProgress, elHighlightAlpha } = state
+  const { el, sx, sy, sw, sh, radii, elHighlightAlpha } = state
 
   if (!el.highlight || el.highlight.alpha <= 0.001 || !renderer.quickToggles.highlight) return
 

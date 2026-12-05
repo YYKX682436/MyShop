@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "migration_count": 76,
-  "latest_migration_version": "76",
+  "migration_count": 77,
+  "latest_migration_version": "77",
   "tables": {
     "backup_settings": ["id", "enabled", "encrypted_password"],
     "media_public_aliases": ["filename", "asset_id", "storage_path"],

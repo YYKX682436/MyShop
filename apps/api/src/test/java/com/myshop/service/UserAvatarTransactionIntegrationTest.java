@@ -86,8 +86,7 @@ class UserAvatarTransactionIntegrationTest {
         registry.add("spring.jpa.open-in-view", () -> false);
         registry.add("upload.path", UPLOAD_DIRECTORY::toString);
         registry.add("upload.url-prefix", () -> "/api/uploads");
-        registry.add("jwt.secret", () ->
-                "avatar-transaction-integration-secret-with-at-least-64-bytes-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");

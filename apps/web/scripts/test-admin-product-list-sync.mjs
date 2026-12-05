@@ -91,12 +91,8 @@ try {
 
   await page.waitForTimeout(1300)
   await page.goto(new URL("/admin/risk", base).href)
-  const flagged = page.getByRole("tab", { name: "高风险订单" })
-  await flagged.click()
-  await page.getByRole("button", { name: "刷新", exact: true }).click()
-  await page.getByRole("button", { name: "刷新", exact: true }).waitFor()
-  assert.equal(await flagged.getAttribute("data-state"), "active")
-  console.log("Risk refresh retains the selected tab")
+  await page.getByRole("switch").first().waitFor()
+  assert.equal(await page.getByRole("tab", { name: "高风险订单" }).count(), 0)
 } finally {
   await context.close()
   await browser.close()

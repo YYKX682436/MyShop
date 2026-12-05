@@ -137,7 +137,7 @@ public class SupplierPurchaseTransactions {
     private boolean canResumeBeforeSubmit(Order order,SupplierPurchase p,OrderItem item,UUID id) {
         return "BLOCKED".equals(p.getStatus()) && p.getSubmitStartedAt()==null && p.getUpstreamOrderNumber()==null
                 && !"LATE_PAYMENT".equals(p.getErrorCode()) && !"ORDER_STATE".equals(p.getErrorCode())
-                && order.getId().equals(item.getOrderId()) && order.getStatus()==OrderStatus.PAID && !order.isRiskFlagged()
+                && order.getId().equals(item.getOrderId()) && order.getStatus()==OrderStatus.PAID
                 && item.getStockMode()==StockMode.SUPPLIER && item.getFulfillmentStatus()!=FulfillmentStatus.DELIVERED
                 && cards.findByPurchaseIdOrderByCreatedAtAsc(id).isEmpty()
                 && aftercare.findByPurchaseIdOrderByCreatedAtAsc(id).isEmpty()

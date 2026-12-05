@@ -100,7 +100,6 @@ function makeOrder(id, status, { kind = "automatic", afterSale = false } = {}) {
     user_id: "fixture-customer",
     user_no: 900002,
     username: "隔离测试顾客",
-    is_risk_flagged: false,
     registered_email: null,
     phone: null,
     user_level_id_snapshot: null,

@@ -6,7 +6,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.util.*;
 public interface SupplierCallbackEventRepository extends JpaRepository<SupplierCallbackEvent,UUID> {
-    boolean existsByAccountIdAndEventHash(UUID accountId,String eventHash);
     List<SupplierCallbackEvent> findByPurchaseIdAndProcessedFalse(UUID purchaseId);
     @Modifying
     @Query(value="""

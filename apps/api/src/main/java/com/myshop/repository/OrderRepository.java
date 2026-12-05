@@ -1,8 +1,6 @@
 package com.myshop.repository;
 
 import com.myshop.constant.OrderStatus;
-import com.myshop.constant.OrderPaymentMethod;
-import com.myshop.constant.OrderType;
 import com.myshop.entity.Order;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,15 +20,9 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     Optional<Order> findByIdempotencyKey(String idempotencyKey);
 
-    boolean existsByPaymentMethodAndStatusAndOrderType(OrderPaymentMethod paymentMethod,
-                                                        OrderStatus status,
-                                                        OrderType orderType);
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM Order o WHERE o.idempotencyKey = :idempotencyKey")
     Optional<Order> findByIdempotencyKeyForUpdate(@Param("idempotencyKey") String idempotencyKey);
-
-    List<Order> findByStatusAndDeliveredAtIsNullOrderByCreatedAtAsc(OrderStatus status, Pageable pageable);
 
     /** Only paid orders with unfinished automatic card delivery are retryable. */
     @Query(value = "SELECT DISTINCT o.* FROM orders o JOIN order_items oi ON oi.order_id = o.id "
@@ -90,22 +82,14 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("SELECT o FROM Order o WHERE o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") UUID id);
 
-    @Query("SELECT o FROM Order o WHERE o.riskFlagged = true ORDER BY o.createdAt DESC")
-    Page<Order> findRiskFlaggedOrders(Pageable pageable);
 
     // Dashboard aggregate queries
-    @Query("SELECT COALESCE(SUM(o.actualAmount), 0) FROM Order o WHERE (o.status = com.myshop.constant.OrderStatus.PAID OR o.status = com.myshop.constant.OrderStatus.DELIVERED OR o.status = com.myshop.constant.OrderStatus.AFTER_SALE) AND o.orderType = com.myshop.constant.OrderType.NORMAL AND o.paidAt >= :since")
-    BigDecimal sumSalesSince(@Param("since") LocalDateTime since);
-
     @Query("SELECT COALESCE(SUM(o.actualAmount), 0) FROM Order o WHERE " +
             "(o.status = com.myshop.constant.OrderStatus.PAID OR o.status = com.myshop.constant.OrderStatus.DELIVERED OR o.status = com.myshop.constant.OrderStatus.AFTER_SALE) " +
             "AND o.orderType = com.myshop.constant.OrderType.NORMAL " +
             "AND o.paidAt >= :start AND o.paidAt < :end")
     BigDecimal sumSalesBetween(@Param("start") LocalDateTime start,
                                @Param("end") LocalDateTime end);
-
-    @Query("SELECT COUNT(o) FROM Order o WHERE (o.status = com.myshop.constant.OrderStatus.PAID OR o.status = com.myshop.constant.OrderStatus.DELIVERED OR o.status = com.myshop.constant.OrderStatus.AFTER_SALE) AND o.orderType = com.myshop.constant.OrderType.NORMAL AND o.paidAt >= :since")
-    long countPaidOrdersSince(@Param("since") LocalDateTime since);
 
     @Query("SELECT COUNT(o) FROM Order o WHERE " +
             "(o.status = com.myshop.constant.OrderStatus.PAID OR o.status = com.myshop.constant.OrderStatus.DELIVERED OR o.status = com.myshop.constant.OrderStatus.AFTER_SALE) " +
@@ -178,11 +162,6 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             """, nativeQuery = true)
     List<Object[]> findMonthlySalesTrend(@Param("start") LocalDateTime start,
                                          @Param("end") LocalDateTime end);
-
-    @Query("SELECT COUNT(o) FROM Order o WHERE (o.status = com.myshop.constant.OrderStatus.PAID OR o.status = com.myshop.constant.OrderStatus.DELIVERED OR o.status = com.myshop.constant.OrderStatus.AFTER_SALE) AND o.orderType = com.myshop.constant.OrderType.NORMAL")
-    long countTotalPaidOrders();
-
-    long count();
 
     /**
      * Search the order page without joining one-to-many relations. Every

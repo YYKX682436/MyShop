@@ -119,7 +119,7 @@ try {
     const data = url.pathname === "/api/site/config" ? config
       : url.pathname === "/api/products" ? { list: [product("square")], pagination: { page: 1, page_size: 24, total: 1 } }
       : url.pathname.endsWith("/summary") ? { unread: 0, latest: null }
-      : ["/api/payment-channels", "/api/categories"].includes(url.pathname) ? [] : null
+      : ["/api/payment-channels", "/api/categories", "/api/announcements/popups"].includes(url.pathname) ? [] : null
     await route.fulfill({ status: 200, contentType: "application/json", body: response(data) })
   })
   const imageButton = () => page.locator("button.product-image-stage--detail")

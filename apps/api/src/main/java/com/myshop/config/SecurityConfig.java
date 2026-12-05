@@ -19,7 +19,7 @@ import com.myshop.repository.UserRepository;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final SessionAuthenticationFilter sessionAuthenticationFilter;
     private final CsrfCookieFilter csrfCookieFilter;
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
     private final CustomAccessDeniedHandler accessDeniedHandler;
@@ -55,7 +55,7 @@ public class SecurityConfig {
                         // Public endpoints
                         .requestMatchers("/auth/captcha", "/auth/register", "/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/app-shell/resolve").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/products/**", "/categories", "/site/config", "/subsite/current", "/payment-channels", "/payment-providers").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/products/**", "/categories", "/site/config", "/payment-channels", "/payment-providers").permitAll()
                         .requestMatchers(HttpMethod.GET, "/announcements", "/announcements/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/announcements/*/read", "/announcements/read-all", "/announcements/refresh", "/announcements/*/popup-close").permitAll()
                         .requestMatchers(HttpMethod.GET, "/support/**").permitAll()
@@ -84,8 +84,8 @@ public class SecurityConfig {
                         // Default
                         .anyRequest().authenticated())
                 .addFilterBefore(csrfCookieFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(new MessageIdentityFilter(users), JwtAuthenticationFilter.class);
+                .addFilterBefore(sessionAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(new MessageIdentityFilter(users), SessionAuthenticationFilter.class);
 
         return http.build();
     }

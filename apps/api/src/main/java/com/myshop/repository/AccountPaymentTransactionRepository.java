@@ -4,8 +4,6 @@ import com.myshop.constant.AccountPaymentStatus;
 import com.myshop.constant.AccountPaymentType;
 import com.myshop.entity.AccountPaymentTransaction;
 import jakarta.persistence.LockModeType;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -20,10 +18,6 @@ public interface AccountPaymentTransactionRepository extends JpaRepository<Accou
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from AccountPaymentTransaction t where t.id = :id")
     Optional<AccountPaymentTransaction> findByIdForUpdate(@Param("id") UUID id);
-
-    Optional<AccountPaymentTransaction> findByIdAndUserId(UUID id, UUID userId);
-
-    Page<AccountPaymentTransaction> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
 
     List<AccountPaymentTransaction> findByUserIdAndTypeAndStatusOrderByCreatedAtDesc(
             UUID userId, AccountPaymentType type, AccountPaymentStatus status);

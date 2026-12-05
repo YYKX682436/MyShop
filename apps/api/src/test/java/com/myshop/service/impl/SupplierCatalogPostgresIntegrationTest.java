@@ -59,7 +59,7 @@ class SupplierCatalogPostgresIntegrationTest {
         r.add("spring.flyway.enabled",()->true); r.add("spring.jpa.hibernate.ddl-auto",()->"validate");
         r.add("SUPPLIER_MASTER_KEY",()->"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         r.add("supplier.sync-initial-delay-ms",()->"3600000");
-        r.add("jwt.secret",()->"integration-test-secret-with-at-least-64-bytes-and-random-looking-value-2026");
+
         r.add("mail.enabled",()->false);
     }
     @TestConfiguration static class FixtureConfiguration {
@@ -107,7 +107,8 @@ class SupplierCatalogPostgresIntegrationTest {
     @Autowired com.myshop.controller.AdminSupplierController controller;
     @Autowired WebApplicationContext webContext;
     @Autowired FilterChainProxy security;
-    @Autowired com.myshop.utils.JwtUtils jwt;
+    @Autowired private com.myshop.service.AuthSessionService sessions;
+    @Autowired private com.myshop.repository.UserRepository sessionUsers;
     UUID category;
 
     @BeforeEach void setup() {
@@ -585,7 +586,7 @@ class SupplierCatalogPostgresIntegrationTest {
         String body="{\"name\":\"api-fixture\",\"provider_type\":\"FIXTURE\",\"base_url\":\"https://supplier.example\",\"app_id\":\"fixture-id\",\"secret\":\"fixture-secret-never-in-output\",\"enabled\":true}";
         UUID adminId=UUID.randomUUID(); String username="supplier-admin-"+adminId;
         jdbc.update("insert into users (id,username,email,password_hash,role,is_deleted,user_no) values (?,?,?,'fixture-hash','ADMIN',0,null)",adminId,username,adminId+"@example.com");
-        String token=jwt.generateToken(adminId,username,"ADMIN",0);
+        String token=sessions.create(sessionUsers.findById(adminId).orElseThrow()).value();
         var auth=new jakarta.servlet.http.Cookie("myshop_access_token",token);
         var csrf=new jakarta.servlet.http.Cookie("myshop_csrf","test-csrf");
         mvc.perform(get("/api/admin/suppliers").contextPath("/api")).andExpect(status().isUnauthorized());

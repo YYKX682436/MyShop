@@ -27,10 +27,4 @@ public class AdminRiskController {
         return ApiResponse.success();
     }
 
-    @GetMapping("/risk/flagged-orders")
-    public ApiResponse<?> getFlaggedOrders(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int pageSize) {
-        return ApiResponse.success(riskConfigService.getFlaggedOrders(page, pageSize));
-    }
 }

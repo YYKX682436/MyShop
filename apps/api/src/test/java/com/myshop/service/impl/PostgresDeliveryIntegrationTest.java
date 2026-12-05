@@ -24,7 +24,6 @@ import com.myshop.service.AdminProductService;
 import com.myshop.repository.ProductRepository;
 import com.myshop.service.WebhookService;
 import com.myshop.utils.CardContentParser;
-import com.myshop.utils.JwtUtils;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,7 +105,8 @@ class PostgresDeliveryIntegrationTest {
     @Autowired private com.myshop.service.PublicProductService publicProducts;
     @Autowired private WebApplicationContext webApplicationContext;
     @Autowired private FilterChainProxy springSecurityFilterChain;
-    @Autowired private JwtUtils jwtUtils;
+    @Autowired private com.myshop.service.AuthSessionService sessions;
+    @Autowired private com.myshop.repository.UserRepository sessionUsers;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -159,7 +159,7 @@ class PostgresDeliveryIntegrationTest {
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("jwt.secret", () -> "integration-test-secret-with-at-least-64-bytes-and-random-looking-value-2026");
+
         registry.add("app.public-site-url", () -> "https://mc.mc520.top");
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
@@ -468,7 +468,7 @@ class PostgresDeliveryIntegrationTest {
         assertEquals(1, number("select count(*) from user_secret_prices where id = ?", secret.id()));
 
         int authVersion = scalar("select auth_version from users where id = ?", Integer.class, userId);
-        String token = jwtUtils.generateToken(userId, username, "USER", authVersion);
+        String token = sessions.create(sessionUsers.findById(userId).orElseThrow()).value();
         secretPriceDeleteRequest(userId, secret.id(), token).andExpect(status().isForbidden());
         assertEquals(1, number("select count(*) from user_secret_prices where id = ?", secret.id()));
         assertEquals(0, number("select count(*) from operation_logs where action = 'secret_price.delete' and target_id = ?", userId.toString()));
@@ -484,7 +484,7 @@ class PostgresDeliveryIntegrationTest {
         String username = "audit-admin-" + UUID.randomUUID();
         UUID adminId = insertAdminUser(username, UUID.randomUUID() + "@example.com");
         int authVersion = scalar("select auth_version from users where id = ?", Integer.class, adminId);
-        String token = jwtUtils.generateToken(adminId, username, "ADMIN", authVersion);
+        String token = sessions.create(sessionUsers.findById(adminId).orElseThrow()).value();
 
         jdbcTemplate.execute("alter table operation_logs add constraint test_secret_audit_failure check (action <> 'secret_price.delete') not valid");
         try {
@@ -500,7 +500,7 @@ class PostgresDeliveryIntegrationTest {
         String username = "secret-admin-" + UUID.randomUUID();
         UUID adminId = insertAdminUser(username, UUID.randomUUID() + "@example.com");
         int authVersion = scalar("select auth_version from users where id = ?", Integer.class, adminId);
-        String token = jwtUtils.generateToken(adminId, username, "ADMIN", authVersion);
+        String token = sessions.create(sessionUsers.findById(adminId).orElseThrow()).value();
         secretPriceDeleteRequest(userId, secretId, token).andExpect(status().isOk());
         assertEquals(1, number("""
                 select count(*) from operation_logs
@@ -1567,7 +1567,7 @@ class PostgresDeliveryIntegrationTest {
         String username = "payment-review-admin-" + UUID.randomUUID();
         UUID admin = insertAdminUser(username, UUID.randomUUID() + "@example.com");
         int version = scalar("select auth_version from users where id=?", Integer.class, admin);
-        String token = jwtUtils.generateToken(admin, username, "ADMIN", version);
+        String token = sessions.create(sessionUsers.findById(admin).orElseThrow()).value();
         String csrf = UUID.randomUUID().toString();
         String body = "{\"attempt_id\":\"" + paymentId + "\",\"note\":\"已联系网关核实\"}";
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).addFilters(springSecurityFilterChain).build();
@@ -1741,7 +1741,7 @@ class PostgresDeliveryIntegrationTest {
     void mainSiteBrandSettingsAreAdminOnlyAndReachPublicConfig() throws Exception {
         String username = "brand-admin-" + UUID.randomUUID();
         UUID admin = insertAdminUser(username, UUID.randomUUID() + "@example.com");
-        String token = jwtUtils.generateToken(admin, username, "ADMIN", scalar("select auth_version from users where id=?", Integer.class, admin));
+        String token = sessions.create(sessionUsers.findById(admin).orElseThrow()).value();
         String csrf = UUID.randomUUID().toString();
         var old = jdbcTemplate.queryForList("select config_key,config_value from site_configs where config_key in ('site_name','favicon_url')");
         UUID iconId = UUID.randomUUID();
@@ -1785,8 +1785,8 @@ class PostgresDeliveryIntegrationTest {
         UUID site = UUID.randomUUID();
         jdbcTemplate.update("insert into subsites(id,owner_id,prefix,name) values (?,?,?,?)", site, owner,
                 "icon" + site.toString().replace("-", ""), "图标测试");
-        String ownerToken = jwtUtils.generateToken(owner, username, "USER", scalar("select auth_version from users where id=?", Integer.class, owner));
-        String strangerToken = jwtUtils.generateToken(stranger, strangerName, "USER", scalar("select auth_version from users where id=?", Integer.class, stranger));
+        String ownerToken = sessions.create(sessionUsers.findById(owner).orElseThrow()).value();
+        String strangerToken = sessions.create(sessionUsers.findById(stranger).orElseThrow()).value();
         String csrf = UUID.randomUUID().toString();
         var image = new java.awt.image.BufferedImage(3, 3, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, owner.hashCode());

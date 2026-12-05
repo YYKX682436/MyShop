@@ -82,7 +82,7 @@ class AfterSaleConcurrencyIntegrationTest {
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("private-upload.path", () -> PRIVATE_UPLOAD_DIRECTORY.toString());
-        registry.add("jwt.secret", () -> "after-sale-concurrency-integration-secret-with-at-least-64-bytes-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");
@@ -121,15 +121,15 @@ class AfterSaleConcurrencyIntegrationTest {
         UUID requestId=insertPendingRequest(orderId,userId,OrderStatus.PAID);
         UUID key=UUID.randomUUID();
         RequestContext.set(new RequestContext.UserInfo(userId,"buyer","USER"));
-        afterSaleService.replyFromCustomerWithKey(orderId,userId,"补充的消息",List.of(),key);
-        afterSaleService.replyFromCustomerWithKey(orderId,userId,"补充的消息",List.of(),key);
+        afterSaleService.replyFromCustomerWithContext(orderId,requestId,1,userId,"补充的消息",List.of(),key);
+        afterSaleService.replyFromCustomerWithContext(orderId,requestId,1,userId,"补充的消息",List.of(),key);
         org.junit.jupiter.api.Assertions.assertThrows(com.myshop.exception.BusinessException.class,
-                () -> afterSaleService.replyFromCustomerWithKey(orderId,userId,"不同内容",List.of(),key));
+                () -> afterSaleService.replyFromCustomerWithContext(orderId,requestId,1,userId,"不同内容",List.of(),key));
         assertEquals(1,jdbcTemplate.queryForObject("SELECT count(*) FROM after_sale_messages WHERE request_id=? AND client_key=?",Integer.class,requestId,key));
         RequestContext.set(new RequestContext.UserInfo(adminId,"admin","ADMIN"));
         afterSaleService.reject(orderId,"未通过");
         RequestContext.set(new RequestContext.UserInfo(userId,"buyer","USER"));
-        afterSaleService.replyFromCustomerWithKey(orderId,userId,"补充的消息",List.of(),key);
+        afterSaleService.replyFromCustomerWithContext(orderId,requestId,1,userId,"补充的消息",List.of(),key);
         assertEquals(1,jdbcTemplate.queryForObject("SELECT count(*) FROM after_sale_messages WHERE request_id=? AND client_key=?",Integer.class,requestId,key));
     }
 
@@ -144,7 +144,7 @@ class AfterSaleConcurrencyIntegrationTest {
             for (int i=0;i<2;i++) tasks.add(executor.submit(() -> {
                 ready.countDown(); assertTrue(start.await(10,TimeUnit.SECONDS));
                 RequestContext.set(new RequestContext.UserInfo(user,"buyer","USER"));
-                try { afterSaleService.replyFromCustomerWithKey(order,user,"相同重试",List.of(),key); return true; }
+                try { afterSaleService.replyFromCustomerWithContext(order,request,1,user,"相同重试",List.of(),key); return true; }
                 finally { RequestContext.clear(); }
             }));
             assertTrue(ready.await(10,TimeUnit.SECONDS)); start.countDown();
@@ -363,7 +363,7 @@ class AfterSaleConcurrencyIntegrationTest {
         Outcome replyOutcome;
         Outcome rejectOutcome;
         try {
-            Future<Outcome> reply = submitAdminReply(executor, ready, start, adminId, orderId);
+            Future<Outcome> reply = submitAdminReply(executor, ready, start, adminId, orderId, requestId);
             Future<Outcome> reject = submitReject(executor, ready, start, adminId, orderId);
             assertTrue(ready.await(10, TimeUnit.SECONDS));
             start.countDown();
@@ -397,7 +397,7 @@ class AfterSaleConcurrencyIntegrationTest {
         Outcome replyOutcome;
         Outcome approveOutcome;
         try {
-            Future<Outcome> reply = submitCustomerReply(executor, ready, start, userId, orderId);
+            Future<Outcome> reply = submitCustomerReply(executor, ready, start, userId, orderId, requestId);
             Future<Outcome> approve = submitApprove(executor, ready, start, adminId, orderId);
             assertTrue(ready.await(10, TimeUnit.SECONDS));
             start.countDown();
@@ -470,13 +470,13 @@ class AfterSaleConcurrencyIntegrationTest {
     }
 
     private Future<Outcome> submitAdminReply(ExecutorService executor, CountDownLatch ready,
-                                              CountDownLatch start, UUID adminId, UUID orderId) {
+                                              CountDownLatch start, UUID adminId, UUID orderId, UUID requestId) {
         return executor.submit(() -> {
             ready.countDown();
             assertTrue(start.await(10, TimeUnit.SECONDS));
             RequestContext.set(new RequestContext.UserInfo(adminId, "admin", "ADMIN"));
             try {
-                afterSaleService.replyFromAdmin(orderId, "商家回复了售后申请", List.of());
+                afterSaleService.replyFromAdminWithContext(orderId, requestId, 1, "商家回复了售后申请", List.of(), UUID.randomUUID());
                 return new Outcome(true, "REPLIED", null);
             } catch (RuntimeException exception) {
                 return failure(exception);
@@ -487,13 +487,13 @@ class AfterSaleConcurrencyIntegrationTest {
     }
 
     private Future<Outcome> submitCustomerReply(ExecutorService executor, CountDownLatch ready,
-                                                 CountDownLatch start, UUID userId, UUID orderId) {
+                                                 CountDownLatch start, UUID userId, UUID orderId, UUID requestId) {
         return executor.submit(() -> {
             ready.countDown();
             assertTrue(start.await(10, TimeUnit.SECONDS));
             RequestContext.set(new RequestContext.UserInfo(userId, "buyer", "USER"));
             try {
-                afterSaleService.replyFromCustomer(orderId, userId, "买家补充了售后信息", List.of());
+                afterSaleService.replyFromCustomerWithContext(orderId, requestId, 1, userId, "买家补充了售后信息", List.of(), UUID.randomUUID());
                 return new Outcome(true, "REPLIED", null);
             } catch (RuntimeException exception) {
                 return failure(exception);

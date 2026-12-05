@@ -4,7 +4,6 @@ import com.myshop.common.PageResult;
 import com.myshop.constant.CardKeyStatus;
 import com.myshop.constant.ErrorCode;
 import com.myshop.constant.PricingPreviewStatus;
-import com.myshop.constant.PricingSource;
 import com.myshop.constant.PricingType;
 import com.myshop.constant.StockMode;
 import com.myshop.entity.Product;
@@ -39,7 +38,6 @@ import com.myshop.repository.ProductCategoryRepository;
 import com.myshop.repository.ProductLevelPriceOverrideRepository;
 import com.myshop.repository.ProductRepository;
 import com.myshop.repository.ProductSpecRepository;
-import com.myshop.repository.ProductSalesProjection;
 import com.myshop.repository.UserLevelRepository;
 import com.myshop.repository.UserSecretPriceRepository;
 import com.myshop.service.AdminProductService;
@@ -59,12 +57,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -353,15 +348,6 @@ public class AdminProductServiceImpl implements AdminProductService {
         supplierCatalog.deleteProduct(id);
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<AdminProductSpecResponse> listSpecs(UUID productId) {
-        Product product = productRepository.findById(productId)
-                .filter(candidate -> candidate.getIsDeleted() == 0)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND, "商品不存在"));
-        return buildSpecResponses(product, productSpecRepository
-                .findByProductIdAndIsDeletedOrderBySortOrderAsc(productId, 0), null);
-    }
 
     @Override
     @Transactional(readOnly = true)

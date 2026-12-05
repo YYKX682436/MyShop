@@ -3,7 +3,6 @@ package com.myshop.service.impl;
 import com.myshop.constant.AccountPaymentStatus;
 import com.myshop.constant.AccountPaymentType;
 import com.myshop.context.RequestContext;
-import com.myshop.constant.BalanceTransactionType;
 import com.myshop.constant.OrderPaymentMethod;
 import com.myshop.constant.PricingType;
 import com.myshop.context.SiteRequestContext;
@@ -52,7 +51,7 @@ class AccountPaymentFlowIntegrationTest {
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("app.public-site-url", () -> "https://shop.example.test");
-        registry.add("jwt.secret", () -> "account-payment-integration-secret-with-at-least-64-bytes-and-random-looking-value-2026");
+
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");
         registry.add("bootstrap.admin.password", () -> "");

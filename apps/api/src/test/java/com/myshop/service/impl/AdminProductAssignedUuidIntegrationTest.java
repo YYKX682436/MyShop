@@ -96,8 +96,7 @@ class AdminProductAssignedUuidIntegrationTest {
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.jpa.open-in-view", () -> false);
-        registry.add("jwt.secret", () ->
-                "assigned-uuid-integration-secret-with-at-least-64-bytes-and-random-looking-value-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");

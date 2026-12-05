@@ -1,14 +1,10 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { AnimatePresence, MotionConfig, motion } from "motion/react"
+import { MotionConfig, motion } from "motion/react"
 
-export const motionTokens = {
+const motionTokens = {
   micro: { duration: 0.14, ease: "easeOut" as const },
-  popover: { duration: 0.14, ease: "easeOut" as const },
-  dialog: { duration: 0.18, ease: "easeOut" as const },
-  inspector: { type: "spring" as const, stiffness: 340, damping: 34, mass: 0.8 },
-  workspace: { type: "spring" as const, stiffness: 300, damping: 32, mass: 0.9 },
   reveal: { duration: 0.28, ease: "easeOut" as const },
 }
 
@@ -17,49 +13,6 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     <MotionConfig reducedMotion="user" transition={motionTokens.micro}>
       {children}
     </MotionConfig>
-  )
-}
-
-export function FadeIn({
-  children,
-  delay = 0,
-  className,
-}: {
-  children: ReactNode
-  delay?: number
-  className?: string
-}) {
-  return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ ...motionTokens.reveal, delay }}
-    >
-      {children}
-    </motion.div>
-  )
-}
-
-export function Reveal({
-  children,
-  className,
-  delay = 0,
-}: {
-  children: ReactNode
-  className?: string
-  delay?: number
-}) {
-  return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y: 6 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ ...motionTokens.reveal, delay }}
-    >
-      {children}
-    </motion.div>
   )
 }
 
@@ -103,5 +56,3 @@ export function StaggerItem({ children, className }: { children: ReactNode; clas
     </motion.div>
   )
 }
-
-export { AnimatePresence as AnimatedPresence, motion }

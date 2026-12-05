@@ -16,6 +16,4 @@ public interface SiteConfigRepository extends JpaRepository<SiteConfig, UUID> {
     Optional<SiteConfig> findByConfigKeyForUpdate(@org.springframework.data.repository.query.Param("key") String configKey);
 
     List<SiteConfig> findByConfigKeyIn(List<String> keys);
-
-    List<SiteConfig> findByConfigGroup(String configGroup);
 }

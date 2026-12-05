@@ -124,7 +124,7 @@ async function fixture({ id = "standard", width = 390, height = 844, theme = "li
     }
     const data = path === "/api/site/config" ? { ...config, ...(turnstile ? { turnstile_site_key: "fixture-key" } : {}) }
       : path === "/api/user/profile" ? profile : path.endsWith("/summary") ? { unread: 0, latest: null }
-      : path === "/api/categories" ? [] : path === "/api/payment-channels" ? serverChannels : path.startsWith("/api/products/") ? product(id) : null
+      : path === "/api/announcements/popups" || path === "/api/categories" ? [] : path === "/api/payment-channels" ? serverChannels : path.startsWith("/api/products/") ? product(id) : null
     await route.fulfill({ status: 200, contentType: "application/json", body: ok(data) })
   })
   const page = await context.newPage()
@@ -517,7 +517,7 @@ try {
   // A blocked provider form leaves a visible retry action above the fixed row.
   {
     const f = await fixture({ orderHandler: route => route.fulfill({ status: 200, contentType: "application/json", body: ok({
-      order: { id: "fixture-order", order_type: "NORMAL", status: "PENDING" },
+      order: { id: "fixture-order", order_type: "NORMAL", status: "PENDING", items: [{ delivery_type: "MANUAL", stock_mode: "CARD_KEY" }] },
       payment: { order_id: "fixture-order", payment_method: "ONLINE", status: "PENDING", next_action: { type: "form_post", url: "https://payment.invalid/", fields: { token: "fixture" } } },
     }) }) })
     const { page, trigger } = f

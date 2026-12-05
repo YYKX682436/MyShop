@@ -11,8 +11,7 @@ page.setDefaultTimeout(15000)
 const ok = data => ({ status: 200, contentType: "application/json", body: JSON.stringify({ code: 0, message: "Success", data }) })
 const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL8WQAAAABJRU5ErkJggg==", "base64")
 const order = { id:"fixture-order",order_no:100001,total_amount:10,actual_amount:10,status:"PAID",order_type:"NORMAL",payment_method:"BALANCE",
-  created_at:"2026-01-01T00:00:00",paid_at:"2026-01-01T00:00:00",customer_type:"GUEST",is_risk_flagged:false,
-  cost_total:1,gross_profit_total:9,gross_margin_total:90,after_sale:null,after_sale_history:[],
+  created_at:"2026-01-01T00:00:00",paid_at:"2026-01-01T00:00:00",customer_type:"GUEST",cost_total:1,gross_profit_total:9,gross_margin_total:90,after_sale:null,after_sale_history:[],
   items:[{ id:"fixture-item",product_id:"fixture-product",product_no:1,product_title:"手动发货商品",quantity:1,unit_price:10,subtotal:10,
     customer_inputs:[],delivery_type:"MANUAL",stock_mode:"UNLIMITED",fulfillment_status:"WAITING_MANUAL",pricing_source:"RETAIL",gross_profit:9,gross_margin:90 }] }
 let release

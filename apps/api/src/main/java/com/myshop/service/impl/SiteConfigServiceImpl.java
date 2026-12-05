@@ -19,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.math.BigDecimal;
-import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -43,7 +42,7 @@ public class SiteConfigServiceImpl implements SiteConfigService {
     private String publicSiteUrl = "http://localhost:3000";
 
     private static final List<String> PUBLIC_KEYS = List.of(
-            "site_name", "favicon_url", "maintenance_enabled", "maintenance_message", "custom_css"
+            "site_name", "favicon_url", "maintenance_enabled", "maintenance_message"
     );
 
     /** F16: 管理员允许编辑的配置键白名单 — 防止写入系统内部键或注入任意配置 */
@@ -52,8 +51,6 @@ public class SiteConfigServiceImpl implements SiteConfigService {
             "site_name", "favicon_url",
             // 维护模式
             "maintenance_enabled", "maintenance_message",
-            // 自定义样式
-            "custom_css",
             // 系统参数
             "order_expire_minutes", "rate_limit_per_second",
             "login_duration_days", "low_stock_attention_enabled",
@@ -62,12 +59,6 @@ public class SiteConfigServiceImpl implements SiteConfigService {
             WithdrawalSettings.ENABLED, WithdrawalSettings.MIN, WithdrawalSettings.MAX
     );
 
-    /** F15: CSS 危险模式 — 用于过滤 custom_css 中的 XSS 向量 */
-    private static final Pattern CSS_DANGEROUS_PATTERNS = Pattern.compile(
-            "(?i)(expression\\s*\\(|javascript\\s*:|@import\\s|\\\\00|behavior\\s*:|" +
-            "-moz-binding\\s*:|url\\s*\\(\\s*[\"']?\\s*javascript)",
-            Pattern.CASE_INSENSITIVE
-    );
 
     @Override
     public Map<String, Object> getPublicConfig() {
@@ -83,10 +74,6 @@ public class SiteConfigServiceImpl implements SiteConfigService {
             });
         }
         result.put("main_site_url", publicSiteUrl);
-        // F15: 对 custom_css 进行安全过滤，防止存储型 XSS
-        if (result.containsKey("custom_css") && result.get("custom_css") instanceof String css) {
-            result.put("custom_css", sanitizeCss(css));
-        }
         boolean turnstileEnabled = siteConfigRepository.findByConfigKey("turnstile_enabled")
                 .map(config -> com.myshop.config.RiskConfigPolicy.runtimeBoolean(
                         "turnstile_enabled", config.getConfigValue()))
@@ -147,10 +134,6 @@ public class SiteConfigServiceImpl implements SiteConfigService {
             if (WithdrawalSettings.ENABLED.equals(key)) value = validateBooleanConfig(value, "提现开关");
             if ("login_duration_days".equals(key)) value = validateLoginDuration(value);
             if ("low_stock_attention_enabled".equals(key)) value = validateBooleanConfig(value, "库存提醒开关");
-            // F15: custom_css 写入时也做安全过滤
-            if ("custom_css".equals(key) && value != null) {
-                value = sanitizeCss(value);
-            }
             SiteConfig config = ("favicon_url".equals(key) ? siteConfigRepository.findByConfigKeyForUpdate(key)
                     : siteConfigRepository.findByConfigKey(key))
                     .orElseGet(() -> {
@@ -295,16 +278,4 @@ public class SiteConfigServiceImpl implements SiteConfigService {
         return sequence;
     }
 
-    /**
-     * 过滤 CSS 中的危险内容，防止存储型 XSS。
-     * 移除 HTML 标签和已知 CSS XSS 向量（expression/javascript:/behavior 等）。
-     */
-    private String sanitizeCss(String css) {
-        if (css == null) return null;
-        // 移除所有 HTML 标签（防止 </style><script>... 注入）
-        css = css.replaceAll("<[^>]*>", "");
-        // 移除危险 CSS 模式
-        css = CSS_DANGEROUS_PATTERNS.matcher(css).replaceAll("/* blocked */");
-        return css;
-    }
 }

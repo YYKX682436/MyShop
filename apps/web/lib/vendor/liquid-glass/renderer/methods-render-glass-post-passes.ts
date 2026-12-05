@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 import type { LiquidGlassRenderer } from './index'
 import type { GlassRenderState } from './methods-render-glass'
 import { renderGlassInnerShadowPass } from './methods-render-glass-post-passes-inner-shadow'
@@ -21,7 +22,7 @@ export const glassPostPassMethods = {
    *  inline here. */
   renderGlassPostPasses(this: LiquidGlassRenderer, state: GlassRenderState) {
     const gl = this.gl
-    const { el, st, isButton, p, sx, sy, sw, sh, radii } = state
+    const { el, isButton, p, sx, sy, sw, sh, radii } = state
 
     // Original-space SDF uniforms — shared by all post-pass shaders so their
     // capsule clip is computed in ORIGINAL space (faithful to graphicsLayer

@@ -12,7 +12,6 @@ import {
   PageHeader,
   PageToolbar,
   ResponsiveFilters,
-  StatusBadge,
   TableEmptyState,
   TableErrorState,
   TableLoadingState,
@@ -261,7 +260,6 @@ export default function AdminOrdersPage() {
               <header className="admin-order-mobile-heading">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <button type="button" className="min-w-0 truncate text-left font-mono text-xs font-medium text-foreground" title={`${t("admin.orderNo")} ${order.order_no}`} onClick={() => copyOrderNo(order.order_no)}>{order.order_no}</button>
-                  {order.is_risk_flagged && <StatusBadge label={t("admin.riskFlagged")} tone="danger" />}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <div className="flex min-w-0 flex-col items-end gap-0.5">
@@ -308,7 +306,7 @@ export default function AdminOrdersPage() {
             {!loading && !error && orders.length === 0 && <TableEmptyState colSpan={8}>{t("admin.noOrderData")}</TableEmptyState>}
             {!loading && !error && orders.map((order) => (
               <tr key={order.id} className="border-b border-border-subtle last:border-0 hover:bg-surface-muted/60">
-                <td data-label={t("admin.orderNo")} className="px-4 py-3"><div className="flex items-center gap-1"><button type="button" className="break-all text-left font-mono text-xs text-foreground hover:text-primary hover:underline" title={`${t("admin.orderNo")} ${order.order_no}`} onClick={() => copyOrderNo(order.order_no)}>{order.order_no}</button><Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{order.is_risk_flagged && <StatusBadge label={t("admin.riskFlagged")} tone="danger" />}</div></td>
+                <td data-label={t("admin.orderNo")} className="px-4 py-3"><div className="flex items-center gap-1"><button type="button" className="break-all text-left font-mono text-xs text-foreground hover:text-primary hover:underline" title={`${t("admin.orderNo")} ${order.order_no}`} onClick={() => copyOrderNo(order.order_no)}>{order.order_no}</button><Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></div></td>
                 <td data-label={t("admin.product")} className="px-4 py-3"><ProductSummary order={order} emptyLabel={t("admin.systemNoData")} /></td>
                 <td data-label={t("admin.customer")} className="px-4 py-3"><CustomerCell order={order} guestLabel={t("admin.guest")} /></td>
                 <td data-label={t("admin.amount")} className="whitespace-nowrap px-4 py-3 font-medium">{formatYuan(order.actual_amount)}</td>

@@ -232,10 +232,8 @@ class AdministratorServiceImplTest {
     void fixedSuperAdminIsReadableButCannotBeChanged() {
         UUID id = UUID.randomUUID();
         User superAdmin = user(id, "muchen-admin", UserRole.SUPER_ADMIN);
-        when(userRepository.findById(id)).thenReturn(Optional.of(superAdmin));
         when(userRepository.findByIdForUpdate(id)).thenReturn(Optional.of(superAdmin));
 
-        assertEquals(UserRole.SUPER_ADMIN, service.getAdministrator(id).role());
 
         UpdateAdministratorRequest update = new UpdateAdministratorRequest();
         update.setEmail("new@example.com");

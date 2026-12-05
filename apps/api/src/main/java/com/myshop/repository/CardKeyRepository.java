@@ -57,8 +57,6 @@ public interface CardKeyRepository extends JpaRepository<CardKey, UUID> {
 
     long countByProductId(UUID productId);
 
-    long countByStatus(CardKeyStatus status);
-
     @Query(value = "SELECT COUNT(ck.id) FROM card_keys ck "
             + "JOIN products p ON p.id = ck.product_id "
             + "WHERE ck.status = 'AVAILABLE' AND p.stock_mode = 'CARD_KEY' "

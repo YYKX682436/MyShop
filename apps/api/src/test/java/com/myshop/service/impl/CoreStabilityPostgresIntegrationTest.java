@@ -83,7 +83,7 @@ class CoreStabilityPostgresIntegrationTest {
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.jpa.open-in-view", () -> false);
-        registry.add("jwt.secret", () -> "core-stability-test-secret-at-least-64-bytes-long-and-not-a-production-secret");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");

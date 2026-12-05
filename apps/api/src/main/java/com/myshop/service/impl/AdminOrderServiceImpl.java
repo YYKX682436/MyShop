@@ -266,13 +266,6 @@ public class AdminOrderServiceImpl implements AdminOrderService {
 
     @Override
     @Transactional
-    public Map<String, Object> replyAfterSale(UUID id, String content,
-                                               List<MultipartFile> attachments, UUID clientKey) {
-        return afterSaleService.replyFromAdminWithKey(id, content, attachments, clientKey);
-    }
-
-    @Override
-    @Transactional
     public AdminOrderRefundResponse approveAfterSale(UUID id, boolean confirmed,
                                                      boolean reclaimCardKeys) {
         return afterSaleService.approve(id, confirmed, reclaimCardKeys);
@@ -331,7 +324,6 @@ public class AdminOrderServiceImpl implements AdminOrderService {
         map.put("customer_type", user == null ? "GUEST" : "REGISTERED");
         map.put("username", user == null ? null : user.getUsername());
         map.put("user_no", user == null ? null : user.getUserNo());
-        map.put("is_risk_flagged", o.isRiskFlagged());
 
         List<Map<String, Object>> itemMaps = items.stream().map(i -> {
             Map<String, Object> im = new LinkedHashMap<>();

@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 import type { LiquidGlassRenderer } from './index'
 import type { GlassElementConfig, ElementState } from './types'
 import type { GlassRenderState } from './methods-render-glass-state'
@@ -298,7 +299,6 @@ export function resolveBackdropTex(
       // when off, w/h=0 and rgba is empty — overlay shows timing but no
       // canvas. This keeps the production path (img off) stall-free while
       // still showing blur/copy ms per cache miss.
-      const blurMs = t1 - t0
       const copyMs = t2 - t1
       let readPixelsMs = 0
       let scanMs = 0

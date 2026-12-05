@@ -12,11 +12,9 @@ public interface SupplierPurchaseRepository extends JpaRepository<SupplierPurcha
     Optional<SupplierPurchase> findByOrderItemId(UUID id);
     @Query("select p.id from SupplierPurchase p where p.orderItemId=:id")
     Optional<UUID> findIdByOrderItemId(@Param("id") UUID id);
-    Optional<SupplierPurchase> findByAccountIdAndOuterNumber(UUID accountId,String outerNumber);
     @Query("select p.id from SupplierPurchase p where p.accountId=:account and p.outerNumber=:outer")
     Optional<UUID> findIdByAccountAndOuter(@Param("account") UUID account,@Param("outer") String outer);
     List<SupplierPurchase> findByOrderId(UUID id);
-    boolean existsByOrderId(UUID id);
     @Query("select (count(p) > 0) from SupplierPurchase p, OrderItem i where p.orderItemId=i.id " +
             "and i.productId=:productId and ((:specId is null and i.specId is null) or i.specId=:specId) " +
             "and (p.status not in ('COMPLETED','WITHDRAWN','REFUNDED') or exists " +

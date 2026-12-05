@@ -23,9 +23,6 @@ spring:
   flyway:
     enabled: false
 
-jwt:
-  secret: test-secret-key-must-be-at-least-64-bytes-long-and-random-for-tests-2026
-  expiration: 86400000
 
 upload:
   path: ./test-uploads

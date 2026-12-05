@@ -3,7 +3,6 @@ package com.myshop.service.impl;
 import com.myshop.model.request.RegisterRequest;
 import com.myshop.service.AuthService;
 import com.myshop.utils.CaptchaUtils;
-import com.myshop.utils.JwtUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,8 +51,6 @@ class UserNumberConcurrencyIntegrationTest {
     @MockitoBean
     private CaptchaUtils captchaUtils;
 
-    @MockitoBean
-    private JwtUtils jwtUtils;
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
@@ -63,7 +60,7 @@ class UserNumberConcurrencyIntegrationTest {
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("jwt.secret", () -> "user-number-integration-secret-with-at-least-64-bytes-and-random-looking-value-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");
@@ -75,7 +72,6 @@ class UserNumberConcurrencyIntegrationTest {
         jdbcTemplate.update("DELETE FROM users");
         jdbcTemplate.update("UPDATE user_number_sequences SET start_user_no = 10000, next_user_no = 10000 WHERE id = 1");
         when(captchaUtils.verify(anyString(), anyString())).thenReturn(true);
-        when(jwtUtils.generateToken(any(), anyString(), anyString(), anyInt())).thenReturn("integration-token");
     }
 
     @Test

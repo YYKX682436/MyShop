@@ -20,6 +20,7 @@ MyShop modifications, identified at the start of modified source files:
 - Expose the icon/text gap as a layout option and a callback on existing
   render frames so the storefront can align a crisp notification badge with
   the animated tab row without starting another animation loop.
+- Remove unused imports, local calculations, and an unread corner-builder field.
 - Remove the final blank line in two shader source files for repository
   whitespace checks; their shader code is unchanged.
 

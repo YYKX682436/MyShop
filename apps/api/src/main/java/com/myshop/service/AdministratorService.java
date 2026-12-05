@@ -15,7 +15,6 @@ public interface AdministratorService {
     PageResult<AdministratorResponse> listAdministrators(String keyword, Integer isDeleted,
                                                           int page, int pageSize);
 
-    AdministratorResponse getAdministrator(UUID id);
 
     AdministratorResponse createAdministrator(CreateAdministratorRequest request);
 
