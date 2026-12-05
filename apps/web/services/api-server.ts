@@ -80,13 +80,9 @@ export async function getAnonymousProducts(params?: ProductListQuery): Promise<P
   return serverRequest<PaginatedData<ProductCard>>(productQuery(params))
 }
 
-export async function getViewerProducts(params?: ProductListQuery): Promise<PaginatedData<ProductCard>> {
-  return viewerRequest<PaginatedData<ProductCard>>(productQuery(params))
-}
-
 /** Storefront lists are viewer-aware so the first server-rendered price is correct. */
 export async function getProducts(params?: ProductListQuery): Promise<PaginatedData<ProductCard>> {
-  return getViewerProducts(params)
+  return viewerRequest<PaginatedData<ProductCard>>(productQuery(params))
 }
 
 export async function getAnonymousProductDetail(id: string): Promise<ProductDetail> {
@@ -95,10 +91,6 @@ export async function getAnonymousProductDetail(id: string): Promise<ProductDeta
 
 export async function getViewerProductDetail(id: string): Promise<ProductDetail> {
   return viewerRequest<ProductDetail>(`/products/${id}`)
-}
-
-export async function getProductDetail(id: string): Promise<ProductDetail> {
-  return getViewerProductDetail(id)
 }
 
 // ============================================================

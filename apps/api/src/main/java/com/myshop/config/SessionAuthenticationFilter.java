@@ -24,11 +24,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 
-/** Resolves persistent opaque sessions and upgrades still-valid legacy JWTs. */
+/** Resolves persistent opaque sessions. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class JwtAuthenticationFilter extends OncePerRequestFilter {
+public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
     private final AuthSessionService sessions;
     private final AuthCookieService cookies;

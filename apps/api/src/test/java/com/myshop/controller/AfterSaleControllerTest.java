@@ -86,23 +86,8 @@ class AfterSaleControllerTest {
     }
 
     @Test
-    void customerMessageEndpointForwardsContentAndOptionalAttachments() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        UUID userId = RequestContext.getUserId();
-        UUID clientKey = UUID.randomUUID();
-        MockMultipartFile attachment = new MockMultipartFile(
-                "attachments", "reply.webp", "image/webp", new byte[]{1, 2, 3});
-        when(afterSaleService.replyFromCustomerWithKey(eq(orderId), eq(userId), eq("补充信息"), anyList(), eq(clientKey)))
-                .thenReturn(Map.of("status", "PENDING"));
-
-        mockMvc.perform(multipart("/user/orders/{orderId}/after-sale/messages", orderId)
-                        .file(attachment)
-                        .param("content", "补充信息").param("client_key", clientKey.toString()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("PENDING"));
-
-        ArgumentCaptor<List<MultipartFile>> files = ArgumentCaptor.forClass(List.class);
-        verify(afterSaleService).replyFromCustomerWithKey(eq(orderId), eq(userId), eq("补充信息"), files.capture(), eq(clientKey));
-        assertEquals("reply.webp", files.getValue().get(0).getOriginalFilename());
+    void retiredMessageEndpointIsUnavailable() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/user/orders/{orderId}/after-sale/messages", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
     }
 }

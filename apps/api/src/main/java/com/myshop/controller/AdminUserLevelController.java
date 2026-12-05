@@ -1,7 +1,6 @@
 package com.myshop.controller;
 
 import com.myshop.common.ApiResponse;
-import com.myshop.model.request.UserLevelAssignmentRequest;
 import com.myshop.model.request.UserLevelMigrationRequest;
 import com.myshop.model.request.UserLevelStatusRequest;
 import com.myshop.model.request.UserLevelUpsertRequest;
@@ -66,10 +65,4 @@ public class AdminUserLevelController {
         return ApiResponse.success(userLevelService.migrate(id, request));
     }
 
-    /** Kept under the user resource for an atomic single-user level change. */
-    @PostMapping("/users/{userId}/assign")
-    public ApiResponse<UserLevelResponse> assignUser(@PathVariable UUID userId,
-                                                      @RequestBody UserLevelAssignmentRequest request) {
-        return ApiResponse.success(userLevelService.assignUser(userId, request));
-    }
 }

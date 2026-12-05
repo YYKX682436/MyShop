@@ -58,7 +58,8 @@ try {
         return
       }
       let data = {}
-      if (url.pathname === "/api/payment-channels") data = channels
+      if (url.pathname === "/api/announcements/popups") data = []
+      else if (url.pathname === "/api/payment-channels") data = channels
       else if (url.pathname === "/api/orders" && method === "POST") {
         createCount++
         paymentType = route.request().postDataJSON().payment_channel_code === "test-wxpay" ? "wxpay" : "alipay"

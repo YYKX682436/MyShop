@@ -94,11 +94,6 @@ public class AdminProductController {
         return ApiResponse.success();
     }
 
-    @GetMapping("/{id}/specs")
-    public ApiResponse<?> listSpecs(@PathVariable UUID id) {
-        return ApiResponse.success(productService.listSpecs(id));
-    }
-
     @PostMapping("/pricing-preview")
     public ApiResponse<?> previewPricing(@RequestBody AdminPricingPreviewRequest request) {
         return ApiResponse.success(productService.previewPricing(request));

@@ -57,7 +57,7 @@ class SupplierPurchasePostgresIntegrationTest {
         r.add("SUPPLIER_MASTER_KEY",()->"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         r.add("supplier.sync-initial-delay-ms",()->"3600000"); r.add("supplier.purchase-initial-delay-ms",()->"3600000");
         r.add("app.public-site-url",()->"https://shop.example");
-        r.add("jwt.secret",()->"purchase-test-secret-at-least-64-bytes-long-2026-and-further-example-content");
+
         r.add("mail.enabled",()->false);
     }
     @TestConfiguration static class Config {
@@ -189,7 +189,8 @@ class SupplierPurchasePostgresIntegrationTest {
     @Autowired SupplierAftercareTransactions aftercareTx;
     @Autowired com.myshop.supplier.SupplierCustomerRefundGuard refundGuard;
     @Autowired SupplierComplaintNotifications complaintNotifications;
-    @Autowired com.myshop.utils.JwtUtils jwt;
+    @Autowired private com.myshop.service.AuthSessionService sessions;
+    @Autowired private com.myshop.repository.UserRepository sessionUsers;
     @Autowired com.myshop.service.PaymentService paymentService;
     @Autowired com.myshop.service.WebhookService webhookService;
     @Autowired FakePayment fakePayment;
@@ -1124,7 +1125,7 @@ class SupplierPurchasePostgresIntegrationTest {
         int existingOrders=jdbc.queryForObject("select count(*) from orders where subsite_id=?",Integer.class,siteId);
         var mvc=MockMvcBuilders.webAppContextSetup(webContext)
                 .addFilters(webContext.getBean(com.myshop.config.SubsiteHostFilter.class),security).build();
-        var auth=new jakarta.servlet.http.Cookie("myshop_access_token",jwt.generateToken(owner,"subsite-owner-"+owner,"USER",0));
+        var auth=new jakarta.servlet.http.Cookie("myshop_access_token",sessions.create(sessionUsers.findById(owner).orElseThrow()).value());
         var csrf=new jakarta.servlet.http.Cookie("myshop_csrf","test-csrf-token");
         var response=mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/orders")
                 .contextPath("/api").header("Host",prefix+".example").header("X-CSRF-Token","test-csrf-token").cookie(auth,csrf)

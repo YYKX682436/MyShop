@@ -224,7 +224,7 @@ try {
     ["users", ["/api/admin/users", "/api/admin/user-levels"]],
     ["user-levels", ["/api/admin/user-levels"]],
     ["subsites", ["/api/admin/subsites"]],
-    ["risk", ["/api/admin/risk-config", "/api/admin/risk/flagged-orders"]],
+    ["risk", ["/api/admin/risk-config"]],
     ["operation-logs", ["/api/admin/operation-logs"]],
     ["site-config", ["/api/admin/site-config", "/api/admin/site-config/user-numbering"]],
     ["media", ["/api/admin/media"]],
@@ -401,7 +401,7 @@ try {
   let releaseOrderDetail
   let orderDetailFinished = false
   const delayedOrderDetail = new Promise(resolve => { releaseOrderDetail = resolve })
-  const order = { id: orderId, order_no: 123456789, status: "PENDING", order_type: "NORMAL", payment_method: "ONLINE", payment_channel_code: "test", customer_type: "GUEST", user_no: null, username: null, items: [], is_risk_flagged: false, actual_amount: 10, total_amount: 10, cost_total: 0, gross_profit_total: 0, gross_margin_total: null, created_at: "2026-01-01T00:00:00" }
+  const order = { id: orderId, order_no: 123456789, status: "PENDING", order_type: "NORMAL", payment_method: "ONLINE", payment_channel_code: "test", customer_type: "GUEST", user_no: null, username: null, items: [], actual_amount: 10, total_amount: 10, cost_total: 0, gross_profit_total: 0, gross_margin_total: null, created_at: "2026-01-01T00:00:00" }
   const envelope = data => ({ status: 200, contentType: "application/json", body: JSON.stringify({ code: 0, data, message: "Success" }) })
   await page.route("**/api/admin/orders/search", route => route.fulfill(envelope({ list: [{ ...order, status: orderStatus }], pagination: { page: 1, page_size: 20, total: 1 } })))
   await page.route(`**/api/admin/orders/${orderId}`, async route => {

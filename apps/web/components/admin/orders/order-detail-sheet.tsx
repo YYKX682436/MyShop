@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button"
 import { useLocale } from "@/lib/context"
 import { formatAdminOrderCustomer } from "@/lib/admin-order-display"
 import { formatCardContent, formatCardContents } from "@/lib/card-display"
-import { formatDateTime, formatYuan, stripInvisible, cn } from "@/lib/utils"
+import { formatDateTime, formatYuan, stripInvisible } from "@/lib/utils"
 import { isManualFulfillmentItem } from "@/lib/order-status"
 import { supplierErrorLabel, supplierStatusLabel } from "@/lib/supplier-order"
 import type { TranslationKey } from "@/lib/i18n"
@@ -258,9 +258,6 @@ export function OrderDetailSheet({
               <span className="break-all font-mono text-lg font-semibold tracking-tight text-foreground">{order.order_no}</span>
               <CopyButton value={String(order.order_no)} label={t("admin.orderNo")} copyActionLabel={copyActionLabel} onCopy={copyToClipboard} />
               <OrderStatusBadge status={order.status} items={order.items} />
-              <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium border", order.is_risk_flagged ? "border-destructive/20 bg-destructive/10 text-destructive dark:border-destructive/30 dark:bg-destructive/15 dark:text-red-300" : "border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300")}>
-                {order.is_risk_flagged ? t("admin.riskFlagged") : t("admin.riskNormal")}
-              </span>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">{t("admin.orderWorkspace")}</p>
           </div>
@@ -450,7 +447,6 @@ export function OrderDetailSheet({
             <DefinitionRow label={t("admin.paidShort")}><span>{order.paid_at ? formatDateTime(order.paid_at, locale) : empty}</span></DefinitionRow>
             <DefinitionRow label={t("admin.completedShort")}><span>{order.delivered_at ? formatDateTime(order.delivered_at, locale) : empty}</span></DefinitionRow>
             <DefinitionRow label={t("admin.paymentMethod")}><span className="inline-flex items-center gap-1.5"><PaymentIcon method={order.order_type === "ADMIN_PICKUP" ? "ADMIN_PICKUP" : order.payment_method || ""} className="size-4" />{order.order_type === "ADMIN_PICKUP" ? getPaymentLabel("ADMIN_PICKUP", t) : order.payment_method ? <>{getPaymentLabel(order.payment_method, t)}{order.payment_method === "ONLINE" && order.payment_channel_code ? <span className="text-xs text-muted-foreground">（{order.payment_channel_code}）</span> : null}</> : empty}</span></DefinitionRow>
-            <DefinitionRow label={t("admin.riskStatus")}><span className={order.is_risk_flagged ? "font-medium text-destructive" : "text-emerald-700 dark:text-emerald-300"}>{order.is_risk_flagged ? t("admin.riskFlagged") : t("admin.normal")}</span></DefinitionRow>
           </Panel>
 
           <Panel title={t("admin.orderDetails")}>

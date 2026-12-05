@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 import type { LiquidGlassRenderer } from './index'
 import type { GlassRenderState } from './methods-render-glass-state'
 import type { ElementPassContext } from './methods-render-glass-element-pass-context'
@@ -34,7 +35,7 @@ export function applyIndicatorBackdrop(
   ctx: ElementPassContext
 ): void {
   const gl = renderer.gl
-  const { el, sx, sy, sw, sh, togglePressProgress } = state
+  const { el, togglePressProgress } = state
 
   if (!el.isBottomTabIndicator) {
     // --- Safe defaults for non-indicator elements ---

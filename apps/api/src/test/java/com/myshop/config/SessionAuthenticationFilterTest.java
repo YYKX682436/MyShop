@@ -32,18 +32,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class JwtAuthenticationFilterTest {
+class SessionAuthenticationFilterTest {
 
     @Mock private AuthSessionService sessions;
     @Mock private CustomAccessDeniedHandler accessDeniedHandler;
 
     private AuthCookieService cookies;
-    private JwtAuthenticationFilter filter;
+    private SessionAuthenticationFilter filter;
 
     @BeforeEach
     void setUp() {
         cookies = new AuthCookieService(false);
-        filter = new JwtAuthenticationFilter(sessions, cookies, accessDeniedHandler, new ObjectMapper());
+        filter = new SessionAuthenticationFilter(sessions, cookies, accessDeniedHandler, new ObjectMapper());
     }
 
     @AfterEach

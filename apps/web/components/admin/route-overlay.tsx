@@ -136,30 +136,6 @@ interface RouteSheetProps {
   contentClassName?: string
 }
 
-export function InspectorSheet({ children, title, description, footer, dirty = false, onClose, open = true, className, contentClassName }: RouteSheetProps) {
-  return (
-    <Sheet open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose() }}>
-      <SheetContent
-        side="right"
-        className={cn("flex h-full w-full max-w-none flex-col gap-0 p-0 sm:w-[80vw] sm:max-w-[640px] lg:w-[480px]", className)}
-        onInteractOutside={(event) => {
-          if (dirty) {
-            event.preventDefault()
-            onClose()
-          }
-        }}
-      >
-        <SheetHeader className="border-b border-border-subtle pl-5 pr-16 py-5 sm:pl-6 sm:pr-16">
-          <SheetTitle className="tracking-tight">{title}</SheetTitle>
-          {description && <SheetDescription className="break-all">{description}</SheetDescription>}
-        </SheetHeader>
-        <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6", contentClassName)}>{children}</div>
-        {footer && <div className="border-t border-border-subtle bg-surface-muted/45 px-5 py-4 sm:px-6">{footer}</div>}
-      </SheetContent>
-    </Sheet>
-  )
-}
-
 export function WorkspaceSheet({ children, title, description, headerActions, dirty = false, blocked = false, onClose, open = true, className, contentClassName }: RouteSheetProps) {
   const { t } = useLocale()
 

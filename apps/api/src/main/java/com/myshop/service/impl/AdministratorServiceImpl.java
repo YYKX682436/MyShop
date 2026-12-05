@@ -26,7 +26,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -58,11 +57,6 @@ public class AdministratorServiceImpl implements AdministratorService {
         return PageResult.of(result, result.getContent().stream().map(this::toResponse).toList());
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public AdministratorResponse getAdministrator(UUID id) {
-        return toResponse(requireAdministrator(id, false));
-    }
 
     @Override
     @Transactional

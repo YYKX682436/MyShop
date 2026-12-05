@@ -60,7 +60,7 @@ public class TurnstileFilter implements Filter {
             "/api/auth/register"
     );
 
-    /** 开关配置缓存（60 秒刷新） */
+    /** 缓存后台开关，避免每次请求读取数据库。 */
     private volatile boolean cachedEnabled = false;
     private volatile long enabledCacheExpiry = 0;
 

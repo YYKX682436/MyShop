@@ -186,11 +186,10 @@ public class OrderServiceImpl implements OrderService {
         UUID specId = req.get("spec_id") != null ? UUID.fromString((String) req.get("spec_id")) : null;
         int quantity = ((Number) req.get("quantity")).intValue();
 
-        // F4: 购买数量校验（读取后台配置，兜底 999）
-        int maxQuantity = getMaxPurchasePerUser();
-        if (quantity < 1 || quantity > maxQuantity) {
-            throw new BusinessException(ErrorCode.PURCHASE_LIMIT_EXCEEDED, "购买数量无效，允许范围 1~" + maxQuantity,
-                    Map.of("max", maxQuantity));
+        int maxQuantityPerOrder = getConfigInt("max_purchase_per_user");
+        if (quantity < 1 || quantity > maxQuantityPerOrder) {
+            throw new BusinessException(ErrorCode.PURCHASE_LIMIT_EXCEEDED, "购买数量无效，允许范围 1~" + maxQuantityPerOrder,
+                    Map.of("max", maxQuantityPerOrder));
         }
 
         // Guests can never be administrators, so preserve the existing payment
@@ -591,11 +590,6 @@ public class OrderServiceImpl implements OrderService {
 
     private String asString(Object value) {
         return value == null ? null : String.valueOf(value);
-    }
-
-    /** Effective single-order purchase cap, including safe fallback for legacy values. */
-    private int getMaxPurchasePerUser() {
-        return getConfigInt("max_purchase_per_user");
     }
 
     private int getConfigInt(String key) {

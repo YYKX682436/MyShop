@@ -324,9 +324,8 @@ if (parsed_url.scheme != "https" or parsed_url.netloc not in {"mc.mc520.top", "m
         or parsed_url.path or parsed_url.query or parsed_url.fragment):
     fail("PUBLIC_SITE_URL must be the canonical production or temporary candidate HTTPS origin")
 db_password = str(api_env.get("DB_PASSWORD", ""))
-jwt_secret = str(api_env.get("JWT_SECRET", ""))
-if len(db_password) < 24 or len(jwt_secret) < 32:
-    fail("DB_PASSWORD and JWT_SECRET must be non-placeholder secrets of at least 24 and 32 characters")
+if len(db_password) < 24:
+    fail("DB_PASSWORD must contain at least 24 characters")
 caddy_env = services["caddy"].get("environment", {}) or {}
 if str(caddy_env.get("BAOTA_NGINX_PROXY_SOURCE_CONFIRMED", "")) != "1":
     fail("set MYSHOP_BAOTA_PROXY_SOURCE_CONFIRMED=1 only after observing Caddy's actual Baota proxy peer address")

@@ -9,6 +9,4 @@ import java.util.UUID;
 public interface AfterSaleAttachmentRepository extends JpaRepository<AfterSaleAttachment, UUID> {
 
     List<AfterSaleAttachment> findByRequestIdInOrderByCreatedAtAsc(List<UUID> requestIds);
-
-    List<AfterSaleAttachment> findByRequestIdOrderByCreatedAtAsc(UUID requestId);
 }

@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 /**
  * 设备指纹限流 Filter。
  * <p>
- * 以前端传递的 X-Device-Id 为维度进行滑动窗口限流。
+ * 按设备和操作分别计数，每个窗口到期后重置。
  * X-Device-Id 缺失或格式异常时降级为 IP 限流（不拒绝请求）。
  * <p>
  * 开关：site_configs 表中 device_rate_limit_enabled（默认 false，需在后台手动启用）。
@@ -44,7 +44,7 @@ public class DeviceRateLimitFilter implements Filter {
 
 
     // ── 限流桶存储 ──
-    private final Map<String, SlidingWindowCounter> deviceBuckets = new ConcurrentHashMap<>();
+    private final Map<String, FixedWindowCounter> deviceBuckets = new ConcurrentHashMap<>();
 
     // ── 配置缓存 ──
     private volatile boolean cachedEnabled = false;
@@ -92,8 +92,8 @@ public class DeviceRateLimitFilter implements Filter {
         };
 
         String bucketKey = "device:" + rateLimitKey + ":" + category.name();
-        SlidingWindowCounter counter = deviceBuckets.computeIfAbsent(
-                bucketKey, k -> new SlidingWindowCounter(3600_000L)); // 1 小时窗口
+        FixedWindowCounter counter = deviceBuckets.computeIfAbsent(
+                bucketKey, k -> new FixedWindowCounter(3600_000L)); // 1 小时窗口
 
         if (!counter.tryIncrement(limit)) {
             log.info("Device rate limit hit: category={}, key={}, path={}", category, rateLimitKey, path);
@@ -175,16 +175,15 @@ public class DeviceRateLimitFilter implements Filter {
     }
 
     /**
-     * 滑动窗口计数器。
      * 在 windowMs 时间窗口内计数请求次数，超过 limit 则拒绝。
      */
-    private static class SlidingWindowCounter {
+    private static class FixedWindowCounter {
         private final long windowMs;
         private long windowStart;
         private int count;
         volatile long lastAccess;
 
-        SlidingWindowCounter(long windowMs) {
+        FixedWindowCounter(long windowMs) {
             this.windowMs = windowMs;
             this.windowStart = System.currentTimeMillis();
             this.count = 0;

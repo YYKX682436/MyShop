@@ -6,7 +6,6 @@ import com.myshop.entity.Subsite;
 import com.myshop.entity.User;
 import com.myshop.repository.UserRepository;
 import com.myshop.service.impl.IntegrationPostgres;
-import com.myshop.utils.JwtUtils;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -31,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIf(value = "postgresAvailable", disabledReason = "Disposable PostgreSQL required")
 @SpringBootTest
 class AuthSessionPostgresIntegrationTest {
-    private static final String SECRET = "auth-session-postgres-test-secret-with-at-least-64-bytes-for-hmac-key-2026";
     private static final IntegrationPostgres POSTGRES = new IntegrationPostgres();
     private static final java.nio.file.Path ROOT = java.nio.file.Path.of(
             System.getProperty("java.io.tmpdir"), "myshop-auth-session-test-" + UUID.randomUUID());
@@ -48,7 +46,7 @@ class AuthSessionPostgresIntegrationTest {
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("jwt.secret", () -> SECRET);
+
         registry.add("upload.path", () -> ROOT.resolve("public").toString());
         registry.add("private-upload.path", () -> ROOT.resolve("private").toString());
         registry.add("mail.enabled", () -> false);
@@ -93,7 +91,7 @@ class AuthSessionPostgresIntegrationTest {
 
         MockHttpServletRequest request = requestWith(issued.value());
         MockHttpServletResponse response = new MockHttpServletResponse();
-        AuthSessionService recreatedService = service(new JwtUtils(SECRET, 86_400_000L));
+        AuthSessionService recreatedService = new AuthSessionService(jdbc, users, new AuthCookieService(false));
         AuthSessionService.Resolution resolved = recreatedService.resolve(issued.value(), request, response);
 
         assertTrue(resolved.authenticated());
@@ -227,43 +225,10 @@ class AuthSessionPostgresIntegrationTest {
     }
 
     @Test
-    void onlyAnUnexpiredLegacyJwtIsUpgradedToANewOpaqueSession() {
-        User user = createUser(UserRole.USER);
-        JwtUtils jwt = new JwtUtils(SECRET, 86_400_000L);
-        String legacy = jwt.generateToken(user.getId(), user.getUsername(), user.getRole().name(), user.getAuthVersion());
-        AuthSessionService service = sessions;
-        MockHttpServletResponse response = new MockHttpServletResponse();
-
-        assertTrue(service.resolve(legacy, requestWith(legacy), response).authenticated());
-        String upgraded = response.getHeaders("Set-Cookie").stream()
-                .filter(cookie -> cookie.startsWith("myshop_access_token="))
-                .map(cookie -> cookie.substring("myshop_access_token=".length(), cookie.indexOf(';')))
-                .findFirst().orElseThrow();
-        assertNotEquals(legacy, upgraded);
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM auth_sessions WHERE token_hash=?", Integer.class, sha256(upgraded)));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM auth_sessions WHERE token_hash=?", Integer.class, sha256(legacy)));
-
-        JwtUtils expiredJwt = new JwtUtils(SECRET, -1L);
-        String expired = expiredJwt.generateToken(user.getId(), user.getUsername(), user.getRole().name(), user.getAuthVersion());
-        assertFalse(service(expiredJwt).resolve(expired, requestWith(expired), new MockHttpServletResponse()).authenticated());
-    }
-
-    @Test
-    void serverRenderedLegacyRequestsDoNotCreateUnreachableSessions() {
-        User user = createUser(UserRole.USER);
-        JwtUtils jwt = new JwtUtils(SECRET, 86_400_000L);
-        String legacy = jwt.generateToken(user.getId(),user.getUsername(),user.getRole().name(),user.getAuthVersion());
-        MockHttpServletRequest request = requestWith(legacy);
-        request.addHeader("X-MyShop-SSR","true");
-        MockHttpServletResponse response = new MockHttpServletResponse();
-
-        assertTrue(sessions.resolve(legacy,request,response).authenticated());
-        assertTrue(response.getHeaders("Set-Cookie").isEmpty());
-        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM auth_sessions WHERE user_id=?",Integer.class,user.getId()));
-    }
-
-    private AuthSessionService service(JwtUtils jwt) {
-        return new AuthSessionService(jdbc, users, jwt, new AuthCookieService(false));
+    void unknownCredentialCannotCreateSession() {
+        String token = "retired.token.format";
+        assertFalse(sessions.resolve(token, requestWith(token), new MockHttpServletResponse()).authenticated());
+        assertFalse(sessions.isAdministratorCredential(token));
     }
 
     private User createUser(UserRole role) {

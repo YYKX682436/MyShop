@@ -73,8 +73,7 @@ public class RateLimitFilter implements Filter {
 
         if ("POST".equalsIgnoreCase(method)
                 && (path.equals("/api/support/conversations/send") || path.equals("/api/admin/support/conversations/send")
-                || path.matches("/api/(admin/)?support/conversations/[^/]+/after-sale-reply")
-                || path.matches("/api/(user|admin)/orders/[^/]+/after-sale/messages"))) {
+                || path.matches("/api/(admin/)?support/conversations/[^/]+/after-sale-reply"))) {
             TokenBucket supportBucket = supportBuckets.computeIfAbsent(clientIp, key -> new TokenBucket(30, 60_000));
             if (!supportBucket.tryConsume()) {
                 rejectTooManyRequests(response, "消息发送过于频繁，请稍后再试", supportBucket.retryAfterSeconds());

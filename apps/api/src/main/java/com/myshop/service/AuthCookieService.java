@@ -66,8 +66,6 @@ public class AuthCookieService {
         return cookieValue(request, CSRF_COOKIE);
     }
 
-    public static String accessCookieName() { return ACCESS_COOKIE; }
-
     private String cookieValue(HttpServletRequest request, String name) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) return null;

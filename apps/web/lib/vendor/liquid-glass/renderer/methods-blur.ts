@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 import type { LiquidGlassRenderer } from './index'
 import {
   VERTEX_SHADER,
@@ -7,7 +8,6 @@ import {
   computeHighlightBlurTapCount,
   generateKawaseBlurShader,
   kawaseIterationsForRadius,
-  MAX_KAWASE_ITERS,
 } from '../shaders'
 import { compileShader } from './gl-utils'
 

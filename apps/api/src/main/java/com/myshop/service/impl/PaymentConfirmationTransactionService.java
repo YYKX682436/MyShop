@@ -14,7 +14,6 @@ import com.myshop.constant.AccountPaymentStatus;
 import com.myshop.repository.OrderRepository;
 import com.myshop.repository.PaymentAttemptRepository;
 import com.myshop.repository.WebhookEventRepository;
-import com.myshop.repository.SupplierPurchaseRepository;
 import com.myshop.repository.AccountPaymentTransactionRepository;
 import com.myshop.service.AccountPaymentCompletionService;
 import com.myshop.service.OrderPaymentCompletionService;
@@ -22,7 +21,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,16 +37,10 @@ public class PaymentConfirmationTransactionService {
     private final PaymentAttemptRepository paymentAttemptRepository;
     private final OrderPaymentCompletionService orderPaymentCompletionService;
     private final ObjectMapper objectMapper;
-    private SupplierPurchaseRepository supplierPurchases;
-    @Autowired public void setSupplierPurchases(SupplierPurchaseRepository value) { supplierPurchases=value; }
     private AccountPaymentTransactionRepository accountPaymentTransactions;
     @Autowired public void setAccountPaymentTransactions(AccountPaymentTransactionRepository value) { accountPaymentTransactions = value; }
     private AccountPaymentCompletionService accountPaymentCompletion;
     @Autowired public void setAccountPaymentCompletion(AccountPaymentCompletionService value) { accountPaymentCompletion = value; }
-
-    public boolean isSupplierOrder(UUID orderId) {
-        return supplierPurchases!=null && orderId!=null && supplierPurchases.existsByOrderId(orderId);
-    }
 
     public PaymentConfirmationTransactionService(WebhookEventRepository webhookEventRepository,
                                                  OrderRepository orderRepository,

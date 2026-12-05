@@ -13,7 +13,6 @@ public interface SupplierAftercareOperationRepository extends JpaRepository<Supp
     Optional<SupplierAftercareOperation> findByPurchaseIdAndKind(UUID purchaseId,String kind);
     Optional<SupplierAftercareOperation> findByCardIdAndKind(UUID cardId,String kind);
     Optional<SupplierAftercareOperation> findByAccountIdAndIdempotencyKey(UUID accountId,UUID key);
-    Optional<SupplierAftercareOperation> findByAccountIdAndSupplierReqIdAndKind(UUID accountId,Long reqId,String kind);
     @Query("select o.purchaseId from SupplierAftercareOperation o where o.id=:id")
     Optional<UUID> findPurchaseId(@Param("id") UUID id);
     @Query("select o.id from SupplierAftercareOperation o where o.accountId=:account and o.supplierReqId=:req and o.kind='COMPLAINT'")

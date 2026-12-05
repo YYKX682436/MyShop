@@ -63,7 +63,7 @@ public class SupplierCustomerRefundGuard {
 
     private boolean neverSubmitted(Order order,OrderItem item,SupplierPurchase p,
                                    List<SupplierDeliveryCard> delivered,List<SupplierAftercareOperation> pending) {
-        return order.getUserId()!=null && order.getOrderType()==OrderType.NORMAL && !order.isRiskFlagged()
+        return order.getUserId()!=null && order.getOrderType()==OrderType.NORMAL
                 && Set.of(OrderStatus.PAID,OrderStatus.DELIVERED,OrderStatus.AFTER_SALE).contains(order.getStatus())
                 && Set.of("WAITING_PAYMENT","BLOCKED").contains(p.getStatus())
                 && !"LATE_PAYMENT".equals(p.getErrorCode()) && !"ORDER_STATE".equals(p.getErrorCode())

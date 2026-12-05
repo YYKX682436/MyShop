@@ -76,7 +76,7 @@ class BackupArchivePostgresTest {
         assertFalse(stored.contains(pass));
         assertEquals(pass, new SupplierSecretCipher(master).decrypt(stored));
 
-        Path fixture = Files.writeString(temp.resolve(".env"), "JWT_SECRET=local-test-only");
+        Path fixture = Files.writeString(temp.resolve(".env"), "DB_PASSWORD=local-test-only");
         Files.createSymbolicLink(media.resolve("outside"), fixture);
         Files.copy(fixture, media.resolve(".env"));
         Files.writeString(media.resolve("照片.txt"), "photo");
@@ -165,7 +165,7 @@ class BackupArchivePostgresTest {
         assertEquals("complete", full.phase(), full.message());
         assertEquals(1, sql.queryForObject("SELECT count(*) FROM product_categories WHERE name='restore category'", Integer.class));
         assertEquals(2L, sql.queryForObject("SELECT nextval('recovery_probe_id_seq')", Long.class));
-        assertEquals(76, sql.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL", Integer.class));
+        assertEquals(77, sql.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL", Integer.class));
         assertEquals("photo", Files.readString(media.resolve("照片.txt")));
         assertEquals("private", Files.readString(attachments.resolve("note.txt")));
         assertFalse(Files.exists(media.resolve("outside"), LinkOption.NOFOLLOW_LINKS));
@@ -260,7 +260,7 @@ class BackupArchivePostgresTest {
             var restored = new JdbcTemplate(new DriverManagerDataSource(url, PG.getUsername(), PG.getPassword()));
             assertEquals("restored", restored.queryForObject("SELECT label FROM recovery_probe", String.class));
             assertEquals(2L, restored.queryForObject("SELECT nextval('recovery_probe_id_seq')", Long.class));
-            assertEquals(76, restored.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL", Integer.class));
+            assertEquals(77, restored.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL", Integer.class));
             assertTrue(restored.queryForObject("SELECT enabled FROM backup_settings", Boolean.class));
             assertEquals(source.queryForObject("SELECT count(*) FROM pg_tables WHERE schemaname='public'", Integer.class),
                     restored.queryForObject("SELECT count(*) FROM pg_tables WHERE schemaname='public'", Integer.class));

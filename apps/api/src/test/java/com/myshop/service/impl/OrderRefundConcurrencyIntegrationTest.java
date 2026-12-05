@@ -90,7 +90,7 @@ class OrderRefundConcurrencyIntegrationTest {
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("jwt.secret", () -> "refund-concurrency-integration-secret-with-at-least-64-bytes-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");

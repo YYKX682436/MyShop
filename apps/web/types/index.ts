@@ -359,11 +359,6 @@ export interface AdminAttentionSummary {
   total: number
 }
 
-export interface AfterSaleView {
-  after_sale: AfterSaleRequest | null
-  after_sale_history: AfterSaleRequest[]
-}
-
 export interface AfterSaleApplyResult {
   order_id: string
   status: "AFTER_SALE"
@@ -599,7 +594,6 @@ export interface SiteConfig {
   main_site_url?: string
   maintenance_enabled: boolean
   maintenance_message?: string
-  custom_css?: string
 }
 
 export interface SiteConfigKV {
@@ -857,7 +851,6 @@ export interface AdminOrderItem extends Omit<OrderDetail, "items" | "payment_met
   user_id?: string | null
   user_no: number | null
   username: string | null
-  is_risk_flagged: boolean
   registered_email?: string | null
   phone?: string | null
   user_level_id_snapshot?: string | null

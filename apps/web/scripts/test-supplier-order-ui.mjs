@@ -25,8 +25,7 @@ const supplier = { id: "purchase-1", account_name: "模拟货源", outer_number:
   status: "PROCESSING", upstream_status: 2, buyer_quantity: 1, actual_quantity: 2, safe_price: "0.02",
   actual_cost: "0.02", refunded_amount: "0", last_checked_at: null, error_code: null, can_refresh: true,
   late_payments: [{ id: "mock-event", attempt_id: "mock-attempt", channel: "mock-channel", recorded_at: "2026-11-20 12:00:00" }] }
-const adminOrder = { ...order, customer_type: "GUEST", username: null, user_no: null, is_risk_flagged: false,
-  late_payments: [{ id: "mock-event", attempt_id: "mock-attempt", channel: "mock-channel", event_id: "mock-event", process_result: "LATE_PAID_CLOSED", recorded_at: "2026-11-20 12:00:00" }],
+const adminOrder = { ...order, customer_type: "GUEST", username: null, user_no: null, late_payments: [{ id: "mock-event", attempt_id: "mock-attempt", channel: "mock-channel", event_id: "mock-event", process_result: "LATE_PAID_CLOSED", recorded_at: "2026-11-20 12:00:00" }],
   payment_attempts: [{ id: "mock-attempt", merchant_trade_no: "mock-merchant", provider_trade_no: "mock-trade", channel: "mock-channel", amount: 10, status: "CLOSED", creation_status: "READY", created_at: "2026-11-20 12:00:00" }],
   cost_total: 0.02, gross_profit_total: 9.98, gross_margin_total: 99.8, after_sale: null,
   items: [{ ...item, cost_price_snapshot: 0.02, retail_price_snapshot: 10, pricing_source: "RETAIL",

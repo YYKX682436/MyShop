@@ -1,5 +1,4 @@
 // Modified by MyShop: match the upstream implementation's public type signature.
-import type { LiquidGlassRenderer } from './index'
 import type { GlassElementConfig, ElementState } from './types'
 
 /** Shared state between renderGlassElement and its sub-passes.

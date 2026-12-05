@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 /* ------------------------------------------------------------------ *
  * Debug-only methods — GPU readback probes for diagnosing rendering
  * artifacts (e.g. thin black edges on capsule elements).
@@ -131,7 +132,7 @@ export interface EdgeAnalysis {
 
 /** Analyze a scanline for black-edge symptoms. */
 function analyzeEdgeScan(scan: Omit<EdgeScanResult, 'analysis'>): EdgeAnalysis {
-  const { pixels, dpr } = scan
+  const { pixels } = scan
   const N = pixels.length
   if (N < 4) {
     return {
@@ -507,8 +508,6 @@ export const debugMethods = {
         // sampleClipMask UV mapping.
         const texX = ts / 2 + centeredOrigX * scale
         const texY = ts / 2 + centeredOrigY * scale
-        const u = texX / ts
-        const v = texY / ts
         // Sample with bilinear filtering (LINEAR is set on the GPU texture).
         // CPU maskCache is nearest — approximate LINEAR by averaging the 4
         // nearest texels. This matches what the shader's LINEAR filter returns.

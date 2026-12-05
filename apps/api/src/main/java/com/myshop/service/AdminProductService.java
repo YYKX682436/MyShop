@@ -9,7 +9,6 @@ import com.myshop.model.request.AdminProductPricesUpdateRequest;
 import com.myshop.model.request.AdminProductTitleUpdateRequest;
 import com.myshop.model.response.AdminPricingPreviewResponse;
 import com.myshop.model.response.AdminProductResponse;
-import com.myshop.model.response.AdminProductSpecResponse;
 
 import java.util.UUID;
 
@@ -35,7 +34,6 @@ public interface AdminProductService {
 
     void deleteProduct(UUID id);
 
-    java.util.List<AdminProductSpecResponse> listSpecs(UUID productId);
 
     AdminPricingPreviewResponse previewPricing(AdminPricingPreviewRequest request);
 }

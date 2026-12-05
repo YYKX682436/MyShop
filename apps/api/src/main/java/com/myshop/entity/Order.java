@@ -95,8 +95,6 @@ public class Order extends BaseEntity {
     @Column(name = "idempotency_fingerprint", length = 64)
     private String idempotencyFingerprint;
 
-    @Column(name = "is_risk_flagged")
-    private boolean riskFlagged = false;
 
     private String clientIp;
 

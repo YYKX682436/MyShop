@@ -55,7 +55,7 @@ class SupportPostgresIntegrationTest {
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("upload.path", () -> ROOT.resolve("public").toString());
         registry.add("private-upload.path", () -> ROOT.resolve("private").toString());
-        registry.add("jwt.secret", () -> "support-integration-secret-with-at-least-sixty-four-characters-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("supplier.sync-initial-delay-ms", () -> "3600000");
     }
@@ -276,7 +276,7 @@ class SupportPostgresIntegrationTest {
                 VALUES (?,?,?,'PENDING','PAID','申请售后处理','CUSTOMER',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                 """,sale,order,buyer);
         RequestContext.set(new RequestContext.UserInfo(admin,"admin","ADMIN"));
-        afterSales.replyFromAdmin(order,"售后已回复",List.of());
+        afterSales.replyFromAdminWithContext(order,sale,1,"售后已回复",List.of(),UUID.randomUUID());
         RequestContext.set(new RequestContext.UserInfo(buyer,"buyer","USER"));
         support.send(root,null,UUID.randomUUID(),"普通咨询又有新消息",List.of(),false,null);
         RequestContext.set(new RequestContext.UserInfo(admin,"admin","ADMIN"));

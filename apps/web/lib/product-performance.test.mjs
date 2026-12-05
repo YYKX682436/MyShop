@@ -14,7 +14,6 @@ const persistentSurfaces = [
   read("../components/ui/sheet.tsx"),
   read("../components/ui/dialog.tsx"),
   read("../components/ui/alert-dialog.tsx"),
-  read("../components/ui/drawer.tsx"),
   read("../app/(store)/product/[id]/product-purchase-dock.tsx"),
 ]
 
@@ -27,7 +26,7 @@ test("persistent surfaces remain static except the small purchase dock", () => {
   assert.doesNotMatch(largeMaterial, /backdrop-filter/i)
   assert.match(styles, /\.transient-glass\s*\{[^}]*backdrop-filter:\s*blur\(4px\)/s)
   assert.match(styles, /@media\s*\(pointer:\s*coarse\),\s*\(any-pointer:\s*coarse\)[\s\S]*?backdrop-filter:\s*none/)
-  assert.match(styles, /padding:\s*calc\(env\(safe-area-inset-top,\s*0px\)\s*\+\s*0\.25rem\)/)
+  assert.match(styles, /\.admin-header-layer\s*\{[^}]*padding:\s*max\(0\.75rem,\s*env\(safe-area-inset-top\)\)/s)
   for (const source of persistentSurfaces) {
     assert.match(source, /static-material|large-material/)
     assert.doesNotMatch(source, /bar-glass|sheet-glass/)

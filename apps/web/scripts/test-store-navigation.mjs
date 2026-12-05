@@ -40,6 +40,7 @@ const backend = createServer((req, res) => {
     const selected = url.searchParams.has("category_id") ? products.slice(0, 4) : products
     data = { list: selected.slice((page - 1) * 24, page * 24), pagination: { page, page_size: 24, total: selected.length } }
   } else if (url.pathname.startsWith("/api/products/")) data = products.find(product => product.id === url.pathname.split("/").at(-1)) ?? null
+  else if (url.pathname === "/api/announcements/popups") data = []
   else if (url.pathname === "/api/announcements/summary") data = { unread: announcementUnread, latest: null }
   else if (url.pathname === "/api/support/summary") data = { unread: supportUnread, latest: null }
   else if (url.pathname === "/api/payment-channels") data = []

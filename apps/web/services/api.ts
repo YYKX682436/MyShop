@@ -11,7 +11,6 @@ import type {
   ProductListQuery,
   ProductDetail,
   AdminProductDetail,
-  AdminProductSpec,
   AdminPricingPreview,
   Category,
   CreateOrderRequest,
@@ -55,7 +54,6 @@ import type {
   AdminManualFulfillmentRequest,
   AdminOrderRefundResponse,
   AfterSaleApplyResult,
-  AfterSaleView,
   AdminAttentionSummary,
 } from "@/types"
 import { buildAdminRefundPayload } from "@/lib/admin-refund-ui"
@@ -113,7 +111,7 @@ export function getHomeSiteFromError(error: unknown): unknown {
 }
 
 /**
- * JWT 过期/无效时：跳转登录页；HttpOnly 登录 Cookie 由服务端控制
+ * 登录会话过期或无效时：跳转登录页；HttpOnly 登录 Cookie 由服务端控制
  * 使用防抖避免多个并发请求同时触发多次跳转
  */
 let redirecting = false
@@ -163,10 +161,6 @@ export function getOrCreateGuestSessionToken(): string {
   }
   setSessionToken(token)
   return token
-}
-
-export function clearSessionToken() {
-  localStorage.removeItem("session_token")
 }
 
 // ============================================================
@@ -573,13 +567,6 @@ export const userApi = {
     attachments.forEach(file => formData.append("attachments", file, file.name))
     return uploadRequest<AfterSaleApplyResult>(`/user/orders/${encodeURIComponent(orderId)}/after-sales`, formData)
   },
-  sendAfterSaleMessage: (orderId: string, content: string, clientKey: string, attachments: File[] = []) => {
-    const formData = new FormData()
-    formData.append("content", content)
-    formData.append("client_key", clientKey)
-    attachments.forEach(file => formData.append("attachments", file, file.name))
-    return uploadRequest<AfterSaleView>(`/user/orders/${encodeURIComponent(orderId)}/after-sale/messages`, formData)
-  },
 }
 
 const userWithdrawalPath = "/user/account/withdrawals"
@@ -654,8 +641,6 @@ export const productApi = {
   },
   getDetail: (id: string) =>
     request<ProductDetail>(`/products/${id}`),
-  getCategories: () =>
-    request<Category[]>("/categories"),
 }
 
 // ============================================================
@@ -829,9 +814,6 @@ export const adminProductApi = {
     }),
   delete: (id: string) =>
     request<null>(`/admin/products/${id}`, { method: "DELETE" }),
-  // Specs
-  getSpecs: (productId: string) =>
-    request<AdminProductSpec[]>(`/admin/products/${productId}/specs`),
   previewPricing: (data: AdminPricingPreviewPayload, signal?: AbortSignal) =>
     request<AdminPricingPreview>("/admin/products/pricing-preview", {
       method: "POST",
@@ -988,13 +970,6 @@ export const adminOrderApi = {
       method: "POST",
       body: JSON.stringify({ rejection_reason: rejectionReason }),
     }),
-  sendAfterSaleMessage: (id: string, content: string, clientKey: string, attachments: File[] = []) => {
-    const formData = new FormData()
-    formData.append("content", content)
-    formData.append("client_key", clientKey)
-    attachments.forEach(file => formData.append("attachments", file, file.name))
-    return uploadRequest<AfterSaleView>(`/admin/orders/${encodeURIComponent(id)}/after-sale/messages`, formData)
-  },
   approveAfterSale: (id: string, reclaimCardKeys: boolean) =>
     request<AdminOrderRefundResponse>(`/admin/orders/${encodeURIComponent(id)}/after-sale/approve`, {
       method: "POST",
@@ -1257,8 +1232,6 @@ export const adminAdministratorApi = {
     const qs = buildQuery(params)
     return request<PaginatedData<AdministratorItem>>(`/admin/administrators?${qs}`)
   },
-  get: (id: string) =>
-    request<AdministratorItem>(`/admin/administrators/${id}`),
   create: (data: { username: string; password: string; email?: string; phone?: string }) =>
     request<AdministratorItem>("/admin/administrators", { method: "POST", body: JSON.stringify(data) }),
   update: (id: string, data: { email?: string; phone?: string }) =>
@@ -1297,10 +1270,6 @@ export const adminRiskApi = {
     request<RiskConfig>("/admin/risk-config"),
   updateConfig: (data: Partial<RiskConfig>) =>
     request<null>("/admin/risk-config", { method: "PUT", body: JSON.stringify(data) }),
-  getFlaggedOrders: (params: { page?: number; page_size?: number }) => {
-    const qs = buildQuery(params)
-    return request<PaginatedData<AdminOrderItem>>(`/admin/risk/flagged-orders?${qs}`)
-  },
 }
 
 export { ApiError }

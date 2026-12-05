@@ -9,7 +9,6 @@ import com.myshop.model.request.AdminAdjustBalanceRequest;
 import com.myshop.repository.UserRepository;
 import com.myshop.service.AdminUserService;
 import com.myshop.utils.CaptchaUtils;
-import com.myshop.utils.JwtUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,8 +61,6 @@ class BalanceAdjustmentConcurrencyIntegrationTest {
     @MockitoBean
     private CaptchaUtils captchaUtils;
 
-    @MockitoBean
-    private JwtUtils jwtUtils;
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
@@ -73,7 +70,7 @@ class BalanceAdjustmentConcurrencyIntegrationTest {
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("jwt.secret", () -> "balance-adjustment-integration-secret-with-at-least-64-bytes-and-random-looking-value-2026");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");
@@ -92,7 +89,6 @@ class BalanceAdjustmentConcurrencyIntegrationTest {
         jdbcTemplate.update("DELETE FROM operation_logs");
         jdbcTemplate.update("DELETE FROM users");
         when(captchaUtils.verify(anyString(), anyString())).thenReturn(true);
-        when(jwtUtils.generateToken(any(), anyString(), anyString(), anyInt())).thenReturn("integration-token");
     }
 
     @AfterEach

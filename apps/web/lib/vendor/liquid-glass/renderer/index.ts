@@ -22,13 +22,8 @@ import {
   SCENE_TINT_FRAGMENT_SHADER,
   EL_FBO_COMPOSITE_FRAGMENT_SHADER,
   EL_FBO_CROP_FRAGMENT_SHADER,
-  generateSeparableBlurShader,
-  computeBlur1DTapCount,
-  generateHighlightBlurShader,
-  computeHighlightBlurTapCount,
 } from '../shaders'
-import { compileShader, createProgram } from './gl-utils'
-import { destroyCache } from './inner-shadow-cache'
+import { createProgram } from './gl-utils'
 import type { InnerShadowMaskCacheEntry } from './inner-shadow-cache'
 // NOTE: cacheUniforms / blur methods / dispose live in methods-uniforms.ts,
 // methods-blur.ts, methods-dispose.ts respectively. They are merged onto the

@@ -3,8 +3,6 @@ package com.myshop.service;
 import com.myshop.constant.UserRole;
 import com.myshop.entity.User;
 import com.myshop.repository.UserRepository;
-import com.myshop.utils.JwtUtils;
-import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +26,6 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AuthSessionService {
-    public static final String CURRENT_CREDENTIAL_ATTRIBUTE = AuthSessionService.class.getName() + ".credential";
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int DEFAULT_DURATION_DAYS = 30;
@@ -36,7 +33,6 @@ public class AuthSessionService {
 
     private final JdbcTemplate jdbc;
     private final UserRepository users;
-    private final JwtUtils legacyJwt;
     private final AuthCookieService cookies;
 
     public record IssuedCredential(String value, int lifetimeDays) { }
@@ -62,11 +58,7 @@ public class AuthSessionService {
         return new IssuedCredential(value, days);
     }
 
-    /**
-     * Resolves opaque sessions first. A still-valid legacy JWT is upgraded on
-     * its first request; JWT parsing enforces its original exp claim, so an
-     * expired token is never used to create a replacement session.
-     */
+    /** Resolves active database sessions and renews eligible browser sessions. */
     @Transactional
     public Resolution resolve(String presented, HttpServletRequest request, HttpServletResponse response) {
         if (presented == null || presented.isBlank()) return Resolution.invalid();
@@ -96,45 +88,15 @@ public class AuthSessionService {
             if (!serverRendered && session.renewalDue() && renewIfDue(tokenHash, days) > 0) {
                 cookies.refreshAuthCookies(response, presented, request, Duration.ofDays(days));
             }
-            request.setAttribute(CURRENT_CREDENTIAL_ATTRIBUTE, presented);
             return Resolution.authenticated(user);
         }
 
-        Claims claims = legacyJwt.parseTokenSafe(presented);
-        if (claims == null) return Resolution.invalid();
-        UUID userId;
-        String role = claims.get("role", String.class);
-        Integer authVersion = integerClaim(claims.get("authVersion"));
-        try {
-            userId = UUID.fromString(claims.getSubject());
-        } catch (RuntimeException error) {
-            return Resolution.invalid();
-        }
-        if (role == null || authVersion == null) return Resolution.invalid();
-
-        User user = users.findById(userId).orElse(null);
-        if (user == null || user.getIsDeleted() != 0 || user.getAuthVersion() != authVersion
-                || !user.getRole().name().equals(role)) return Resolution.invalid();
-        if (!SubsiteAccess.permits(user)) return Resolution.forbiddenResult();
-
-        // Server Components can forward a legacy cookie for personalized GETs,
-        // but cannot forward Set-Cookie back to the browser. Keep the legacy
-        // token valid for this bounded request and let the browser's next API
-        // request perform the one-time migration instead of creating an
-        // unreachable database session on every server render.
-        if (serverRendered)
-            return Resolution.authenticated(user);
-
-        IssuedCredential upgraded = create(user);
-        cookies.refreshAuthCookies(response, upgraded.value(), request, Duration.ofDays(upgraded.lifetimeDays()));
-        request.setAttribute(CURRENT_CREDENTIAL_ATTRIBUTE, upgraded.value());
-        return Resolution.authenticated(user);
+        return Resolution.invalid();
     }
 
     @Transactional
     public void revokeCurrent(HttpServletRequest request) {
-        Object migrated = request.getAttribute(CURRENT_CREDENTIAL_ATTRIBUTE);
-        String token = migrated instanceof String value ? value : cookies.getAccessToken(request);
+        String token = cookies.getAccessToken(request);
         if (token != null && !token.isBlank()) revokeHash(digest(token), "LOGOUT");
     }
 
@@ -158,19 +120,7 @@ public class AuthSessionService {
                     && SubsiteAccess.permits(user)).isPresent();
         }
 
-        Claims claims = legacyJwt.parseTokenSafe(presented);
-        if (claims == null || !isAdminRole(claims.get("role", String.class))) return false;
-        Integer version = integerClaim(claims.get("authVersion"));
-        if (version == null) return false;
-        try {
-            UUID id = UUID.fromString(claims.getSubject());
-            return users.findById(id).filter(user -> user.getIsDeleted() == 0
-                    && user.getAuthVersion() == version
-                    && user.getRole().name().equals(claims.get("role", String.class))
-                    && SubsiteAccess.permits(user)).isPresent();
-        } catch (RuntimeException error) {
-            return false;
-        }
+        return false;
     }
 
     @Scheduled(fixedDelayString = "${auth.session-cleanup-interval-ms:3600000}",
@@ -227,12 +177,6 @@ public class AuthSessionService {
 
     private static boolean isAdminRole(String role) {
         return UserRole.ADMIN.name().equals(role) || UserRole.SUPER_ADMIN.name().equals(role);
-    }
-
-    private static Integer integerClaim(Object value) {
-        if (!(value instanceof Number number)) return null;
-        long candidate = number.longValue();
-        return candidate < Integer.MIN_VALUE || candidate > Integer.MAX_VALUE ? null : (int) candidate;
     }
 
     private static String newCredential() {

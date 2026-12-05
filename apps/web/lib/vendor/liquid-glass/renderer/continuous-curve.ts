@@ -1,3 +1,4 @@
+// Modified by MyShop: removed unused renderer code.
 /* ------------------------------------------------------------------ *
  * ContinuousCurvatureRoundedRectangleCornerBuilder — JS port of
  * kyant-shapes/ContinuousCurvatureRoundedRectangleCornerBuilder.kt
@@ -42,7 +43,6 @@ function solveDepressedQuarticSingle(p: number, q: number, r: number): number {
 
 export class ContinuousCurvatureRoundedRectangleCornerBuilder {
   private readonly extendedFraction: number
-  private readonly arcFraction: number
   private readonly theta: number
   private readonly cos: number
   private readonly sin: number
@@ -58,7 +58,6 @@ export class ContinuousCurvatureRoundedRectangleCornerBuilder {
 
   constructor(extendedFraction = 2.0 / 3.0, arcFraction = 0.5) {
     this.extendedFraction = extendedFraction
-    this.arcFraction = arcFraction
     this.theta = (1.0 - arcFraction) * FRAC_PI_4
     this.cos = Math.cos(this.theta)
     this.sin = Math.sin(this.theta)

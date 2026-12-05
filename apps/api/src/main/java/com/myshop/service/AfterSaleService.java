@@ -22,18 +22,6 @@ public interface AfterSaleService {
 
     void reject(UUID orderId, String rejectionReason);
 
-    Map<String, Object> replyFromCustomer(UUID orderId, UUID userId, String content,
-                                           List<MultipartFile> attachments);
-
-    Map<String, Object> replyFromAdmin(UUID orderId, String content,
-                                        List<MultipartFile> attachments);
-
-    Map<String, Object> replyFromCustomerWithKey(UUID orderId, UUID userId, String content,
-                                                  List<MultipartFile> attachments, UUID clientKey);
-
-    Map<String, Object> replyFromAdminWithKey(UUID orderId, String content,
-                                               List<MultipartFile> attachments, UUID clientKey);
-
     Map<String, Object> replyFromCustomerWithContext(UUID orderId, UUID requestId, int round, UUID userId,
                                                       String content, List<MultipartFile> attachments, UUID clientKey);
 

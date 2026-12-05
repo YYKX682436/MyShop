@@ -36,11 +36,6 @@ public class AdministratorController {
         return ApiResponse.success(administratorService.createAdministrator(request));
     }
 
-    @GetMapping("/{id}")
-    public ApiResponse<AdministratorResponse> get(@PathVariable UUID id) {
-        return ApiResponse.success(administratorService.getAdministrator(id));
-    }
-
     @PutMapping("/{id}")
     public ApiResponse<AdministratorResponse> update(@PathVariable UUID id,
                                                      @Valid @RequestBody UpdateAdministratorRequest request) {

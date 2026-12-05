@@ -70,6 +70,7 @@ class AfterSaleServiceImplTest {
     private static final UUID ADMIN_ID = UUID.randomUUID();
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 9, 13, 12, 30);
 
+    @Mock private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Mock private OrderRepository orderRepository;
     @Mock private UserRepository userRepository;
     @Mock private AfterSaleRequestRepository requestRepository;
@@ -89,6 +90,8 @@ class AfterSaleServiceImplTest {
                 orderRepository, userRepository, requestRepository, attachmentRepository,
                 messageRepository, attachmentService, operationLogService, orderRefundService,
                 Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
+        service.setJdbcTemplate(jdbc);
+        lenient().when(jdbc.queryForObject(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(Integer.class), org.mockito.ArgumentMatchers.any(UUID.class))).thenReturn(1);
         RequestContext.set(new RequestContext.UserInfo(USER_ID, "buyer", "USER"));
         lenient().when(userRepository.findById(USER_ID))
                 .thenReturn(Optional.of(user(USER_ID, UserRole.USER)));
@@ -373,8 +376,7 @@ class AfterSaleServiceImplTest {
         when(messageRepository.findByRequestIdInOrderByCreatedAtAscIdAsc(List.of(request.getId())))
                 .thenReturn(List.of());
 
-        Map<String, Object> customerResult = service.replyFromCustomer(
-                orderId, USER_ID, "  补充了新的证据  ", List.of());
+        Map<String, Object> customerResult = service.replyFromCustomerWithContext(orderId, request.getId(), 1, USER_ID, "  补充了新的证据  ", List.of(), UUID.randomUUID());
 
         assertNotNull(customerResult);
         assertEquals(AfterSaleWaitingFor.ADMIN, request.getWaitingFor());
@@ -390,7 +392,7 @@ class AfterSaleServiceImplTest {
 
         RequestContext.set(new RequestContext.UserInfo(ADMIN_ID, "admin", "ADMIN"));
         request.setWaitingFor(AfterSaleWaitingFor.CUSTOMER);
-        service.replyFromAdmin(orderId, "  商家已收到  ", List.of());
+        service.replyFromAdminWithContext(orderId, request.getId(), 1, "  商家已收到  ", List.of(), UUID.randomUUID());
 
         assertEquals(AfterSaleWaitingFor.CUSTOMER, request.getWaitingFor());
         verify(messageRepository, times(2)).saveAndFlush(any(AfterSaleMessage.class));
@@ -426,8 +428,8 @@ class AfterSaleServiceImplTest {
         when(messageRepository.findByRequestIdInOrderByCreatedAtAscIdAsc(List.of(request.getId())))
                 .thenReturn(List.of());
 
-        service.replyFromCustomer(orderId, USER_ID, "补充凭证", List.of(
-                image("reply.png", "image/png", pngBytes())));
+        service.replyFromCustomerWithContext(orderId, request.getId(), 1, USER_ID, "补充凭证", List.of(
+                image("reply.png", "image/png", pngBytes())), UUID.randomUUID());
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<AfterSaleAttachment>> attachments = ArgumentCaptor.forClass(List.class);
@@ -443,7 +445,7 @@ class AfterSaleServiceImplTest {
         request.setWaitingFor(null);
         order.setStatus(OrderStatus.PAID);
         BusinessException exception = assertThrows(BusinessException.class,
-                () -> service.replyFromCustomer(orderId, USER_ID, "不应写入", List.of()));
+                () -> service.replyFromCustomerWithContext(orderId, request.getId(), 1, USER_ID, "不应写入", List.of(), UUID.randomUUID()));
         assertEquals(ErrorCode.BAD_REQUEST, exception.getCode());
         verify(messageRepository, times(1)).saveAndFlush(any(AfterSaleMessage.class));
         assertNull(request.getWaitingFor());

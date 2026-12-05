@@ -7,14 +7,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.anyList;
@@ -116,26 +113,9 @@ class AdminOrderControllerTest {
     }
 
     @Test
-    void afterSaleMessageApiForwardsContentAndAllPrivateAttachments() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        UUID clientKey = UUID.randomUUID();
-        MockMultipartFile first = new MockMultipartFile(
-                "attachments", "reply.png", "image/png", new byte[]{1, 2, 3});
-        when(adminOrderService.replyAfterSale(eq(orderId), eq("补充说明"), anyList(), eq(clientKey)))
-                .thenReturn(java.util.Map.of("status", "PENDING"));
-
-        mockMvc().perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .multipart("/admin/orders/{id}/after-sale/messages", orderId)
-                        .file(first)
-                        .param("content", "补充说明").param("client_key", clientKey.toString()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("PENDING"));
-
-        org.mockito.ArgumentCaptor<List<MultipartFile>> files =
-                org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(adminOrderService).replyAfterSale(eq(orderId), eq("补充说明"), files.capture(), eq(clientKey));
-        org.junit.jupiter.api.Assertions.assertEquals("reply.png",
-                files.getValue().get(0).getOriginalFilename());
+    void retiredMessageEndpointIsUnavailable() throws Exception {
+        mockMvc().perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/admin/orders/{id}/after-sale/messages", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
     }
 
     private MockMvc mockMvc() {

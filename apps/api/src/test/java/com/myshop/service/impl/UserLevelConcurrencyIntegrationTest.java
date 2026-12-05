@@ -60,7 +60,7 @@ class UserLevelConcurrencyIntegrationTest {
         registry.add("spring.datasource.hikari.connection-init-sql", () -> "SET statement_timeout = '15s'");
         registry.add("spring.flyway.enabled", () -> true);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("jwt.secret", () -> "level-concurrency-test-secret-at-least-64-bytes-long-and-not-a-production-secret");
+
         registry.add("mail.enabled", () -> false);
         registry.add("bootstrap.admin.username", () -> "");
         registry.add("bootstrap.admin.email", () -> "");

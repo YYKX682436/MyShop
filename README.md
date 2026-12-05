@@ -11,7 +11,7 @@ MyShop 是 Phase 1 的数字商品（卡密）商店。它提供商品详情、�
 - 定价：零售价/成本价、等级成本加价、等级特殊价、公开个性化报价，以及订单价格快照。
 - 支付：可扩展 `PaymentProvider` SPI；本阶段内置 Epay，且只开放支付宝和微信支付。
 - 数据：PostgreSQL + Flyway 版本化迁移；非测试环境 `ddl-auto=validate`，不执行 `data.sql`。
-- 安全：BCrypt、只在 HttpOnly Cookie 中传输 JWT、CSRF 双提交保护、固定 Caddy 代理 IP 解析，以及游客订单的高熵浏览器会话归属。
+- 安全：BCrypt、使用 HttpOnly Cookie 和可撤销的数据库会话、CSRF 双提交保护、固定 Caddy 代理 IP 解析，以及游客订单的高熵浏览器会话归属。
 - 交付：支付回调提交 `PAID` 后由服务端直接触发独立 fulfillment 事务；按订单行逐池 `FOR UPDATE SKIP LOCKED` 锁定，先检查全部库存，再统一修改，任何一个池缺货都会回滚整笔发货并由 1 分钟补偿任务重试。
 
 商店统一使用人民币（CNY）计价。明确不在 Phase 1：优惠券、Kafka/RabbitMQ/Elasticsearch/Kubernetes、Redis 默认限流和微服务拆分。

@@ -11,7 +11,6 @@ SITE_DOMAIN=store.example.test
 ACME_EMAIL=ops@example.test
 PUBLIC_SITE_URL=https://store.example.test
 DB_PASSWORD=compose-validation-password
-JWT_SECRET=compose-validation-jwt-secret-with-at-least-64-random-characters-0123456789
 UPLOAD_HOST_PATH=/data/myshop/uploads
 PRIVATE_UPLOAD_HOST_PATH=/data/myshop/private-uploads
 IP_GEO_HOST_PATH=/data/myshop/ipdb

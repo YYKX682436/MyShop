@@ -21,7 +21,7 @@ const item = { id: "item-1", product_id: "product-1", product_no: 1, product_tit
 const order = { id: "order-1", order_no: 100001, total_amount: 10, actual_amount: 10, status: "AFTER_SALE", order_type: "NORMAL",
   payment_method: "ONLINE", payment_channel_code: "test", created_at: "2026-01-01T00:00:00", paid_at: "2026-01-01T00:00:00",
   items: [item], after_sale: sale, after_sale_history: [sale], customer_type: "REGISTERED", username: "customer", user_no: 1001,
-  is_risk_flagged: false, cost_total: 0.01, gross_profit_total: 9.99, gross_margin_total: 99.9 }
+  cost_total: 0.01, gross_profit_total: 9.99, gross_margin_total: 99.9 }
 const rechargePurchase = { ...supplier, id: "purchase-recharge", goods_type: 3, supplier_cards: [], result: "充值完成",
   start_count: "10", now_count: "10", end_count: "10" }
 const rechargeItem = { ...item, id: "recharge-item", product_title: "模拟直充", supplier_purchase: rechargePurchase }
