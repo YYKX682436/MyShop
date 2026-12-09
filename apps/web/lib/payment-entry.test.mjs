@@ -41,6 +41,7 @@ test("qr_code enters the order lifecycle page with an initial action seed", () =
   assert.equal(entry.mode, "payment_page")
   assert.equal(entry.decision.kind, "qr_code")
   assert.equal(buildOrderPageHref("order-1"), "/order/order-1")
+  assert.equal(buildOrderPageHref("order-1", "https://main.example.com"), "https://main.example.com/order/order-1?accountOrder=1")
 })
 
 test("desktop open_in_client enters the order lifecycle page for the client QR code", () => {

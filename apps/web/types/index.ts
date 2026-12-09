@@ -379,6 +379,7 @@ export interface OrderItemBrief {
 
 export interface OrderBrief {
   id: string
+  main_site_url?: string
   order_no: number
   actual_amount: number
   status: OrderStatus

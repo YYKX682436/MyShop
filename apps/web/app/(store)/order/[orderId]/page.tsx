@@ -7,14 +7,14 @@ import Link from "next/link"
 import { ChevronDown, Clock, Copy, Download, KeyRound, Package, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useLocale } from "@/lib/context"
+import { useAuth, useLocale } from "@/lib/context"
 import { getApiErrorMessage, orderApi, productApi } from "@/services/api"
 import type { OrderDeliveryGroup, OrderItemDetail, OrderView, ProductDetail } from "@/types"
 import { cn, detectPaymentDevice, formatDateTime, formatYuan } from "@/lib/utils"
 import { formatCardContent } from "@/lib/card-display"
 import { copyText } from "@/lib/clipboard"
 import { allCardText, automaticCardGroups, consumeOrderCardCopy } from "@/lib/order-card-copy"
-import { clearPaymentAction, getPaymentActionEnvironment, readPaymentAction, resolvePaymentEntry, savePaymentAction, shouldSeedPaymentAction } from "@/lib/payment-entry"
+import { buildOrderPageHref, clearPaymentAction, getPaymentActionEnvironment, readPaymentAction, resolvePaymentEntry, savePaymentAction, shouldSeedPaymentAction } from "@/lib/payment-entry"
 import { applyPaymentStatus, applyPaymentStatusError, createPaymentPageActionState, type PaymentStatusRequestKind } from "@/lib/payment-page-state"
 import { PaymentActionRenderer } from "@/components/shared/payment-action-renderer"
 import { PaymentIcon, getPaymentBrandColor, getPaymentLabel, getPaymentScanHint } from "@/components/shared/payment-icon"
@@ -36,9 +36,13 @@ const MANUAL_REFRESH_COOLDOWN = 10
 export default function OrderLifecyclePage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = use(params)
   const { t, locale } = useLocale()
+  const { authLoaded, isLoggedIn } = useAuth()
   const router = useRouter()
   const searchParams = useSearchParams()
   const paymentReturn = searchParams.get("paymentReturn") === "1"
+  const accountOrder = searchParams.get("accountOrder") === "1"
+  const canLoadOrder = !accountOrder || (authLoaded && isLoggedIn)
+  const needsAccountLogin = accountOrder && authLoaded && !isLoggedIn
   const initialAction = useMemo(() => readPaymentAction(orderId), [orderId])
   const [view, setView] = useState<OrderView | null>(null)
   const [productDetails, setProductDetails] = useState<Record<string, ProductDetail>>({})
@@ -85,8 +89,12 @@ export default function OrderLifecyclePage({ params }: { params: Promise<{ order
   }, [orderId, t])
 
   useEffect(() => {
-    void fetchView("initial", paymentReturn)
-  }, [fetchView, paymentReturn])
+    if (needsAccountLogin) {
+      const destination = `${buildOrderPageHref(orderId)}?accountOrder=1`
+      router.replace(`/login?redirect=${encodeURIComponent(destination)}`)
+    }
+    if (canLoadOrder) void fetchView("initial", paymentReturn)
+  }, [canLoadOrder, needsAccountLogin, orderId, router, fetchView, paymentReturn])
 
   useEffect(() => {
     if (!view || view.order.id !== orderId || !pageVisible) return
@@ -291,7 +299,7 @@ export default function OrderLifecyclePage({ params }: { params: Promise<{ order
   const retryButton = <button type="button" onClick={() => void retryPayment()} disabled={retrying} className="inline-flex h-11 items-center gap-2 rounded-control bg-primary px-5 text-sm font-medium text-primary-foreground shadow-sm transition-[background-color,transform] duration-180 hover:bg-primary/90 active:scale-[.99] disabled:opacity-50"><RefreshCw className={cn("h-4 w-4", retrying && "animate-spin")} />{t("order.retryPayment")}</button>
   const retryStatusButton = <button type="button" onClick={() => void manualRefresh()} disabled={refreshing} className="inline-flex h-10 items-center gap-2 rounded-control border border-border-strong bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted disabled:opacity-50"><RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />{t("payment.retryLoad")}</button>
 
-  if (!view) {
+  if (!view || !canLoadOrder) {
     return <div className="order-detail-loading content-surface mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center" role="status"><RefreshCw className="h-8 w-8 animate-spin text-primary" /><p className="text-sm text-muted-foreground">{paymentState.errorMessage || t("common.loading")}</p>{paymentState.errorMessage && retryStatusButton}</div>
   }
 

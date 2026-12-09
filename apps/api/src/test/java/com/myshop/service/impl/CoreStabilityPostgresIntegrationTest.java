@@ -2,6 +2,8 @@ package com.myshop.service.impl;
 
 import com.myshop.constant.ErrorCode;
 import com.myshop.context.RequestContext;
+import com.myshop.context.SiteRequestContext;
+import com.myshop.entity.Subsite;
 import com.myshop.exception.BusinessException;
 import com.myshop.model.request.ChangePasswordRequest;
 import com.myshop.model.request.CreateAdministratorRequest;
@@ -230,6 +232,50 @@ class CoreStabilityPostgresIntegrationTest {
         orders.expireOrders();
 
         assertExpired(fixture);
+    }
+
+    @Test
+    void subsiteOwnerHistoryIncludesTheirMainSiteOrdersBeforePaginating() {
+        Account owner = account();
+        Account buyer = account();
+        UUID siteId = UUID.randomUUID();
+        jdbc.update("insert into subsites (id, owner_id, prefix, name) values (?, ?, ?, 'Order history')",
+                siteId, owner.id(), "orders-" + siteId);
+        jdbc.update("update users set subsite_id = ? where id = ?", siteId, buyer.id());
+
+        UUID mainOrder = order("NORMAL", "DELIVERED", owner.id(), null);
+        UUID subsiteOrder = order("NORMAL", "PENDING", owner.id(), LocalDateTime.now().plusHours(1));
+        UUID buyerOrder = order("NORMAL", "DELIVERED", buyer.id(), null);
+        order("NORMAL", "DELIVERED", buyer.id(), null);
+        jdbc.update("update orders set created_at = current_timestamp - interval '1 minute' where id = ?", mainOrder);
+        jdbc.update("""
+                update orders set subsite_id = ?, subsite_owner_id_snapshot = ?, subsite_profit = 0
+                where id in (?, ?)
+                """, siteId, owner.id(), subsiteOrder, buyerOrder);
+
+        Subsite site = new Subsite();
+        site.setId(siteId);
+        site.setOwnerId(owner.id());
+        SiteRequestContext.set(site);
+        try {
+            var firstPage = userService.getOrders(owner.id(), null, 1, 1);
+            assertEquals(2, firstPage.getPagination().getTotal());
+            Map<?, ?> first = (Map<?, ?>) firstPage.getList().getFirst();
+            assertEquals(subsiteOrder, first.get("id"));
+            assertFalse(first.containsKey("main_site_url"));
+
+            Map<?, ?> second = (Map<?, ?>) userService.getOrders(owner.id(), null, 2, 1).getList().getFirst();
+            assertEquals(mainOrder, second.get("id"));
+            assertNotNull(second.get("main_site_url"));
+
+            var delivered = userService.getOrders(owner.id(), "DELIVERED", 1, 20);
+            assertEquals(1, delivered.getPagination().getTotal());
+            assertEquals(mainOrder, ((Map<?, ?>) delivered.getList().getFirst()).get("id"));
+            assertEquals(1, userService.getOrders(buyer.id(), null, 1, 20).getPagination().getTotal());
+        } finally {
+            SiteRequestContext.clear();
+        }
+        assertEquals(2, userService.getOrders(owner.id(), null, 1, 20).getPagination().getTotal());
     }
 
     @Test

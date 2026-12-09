@@ -38,7 +38,7 @@ test("storefront order history is a compact overview with one detail entry for e
   assert.doesNotMatch(applyAfterSaleButton, /border-primary|bg-primary|text-primary/)
   assert.match(source, /border-orange-300\/50/)
   assert.match(source, /t\("status\.AFTER_SALE"\)/)
-  assert.match(source, /buildOrderPageHref\(order\.id\)/)
+  assert.match(source, /buildOrderPageHref\(order\.id, order\.main_site_url\)/)
   assert.match(source, /flex min-w-0 flex-col gap-3 border-t/)
   assert.match(source, /min-w-0 flex-1/)
 

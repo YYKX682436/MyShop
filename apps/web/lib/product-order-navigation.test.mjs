@@ -10,5 +10,5 @@ test("the purchase flow preserves the order detail history boundary", () => {
 
   assert.match(productPurchaseDockSource, /router\.push\(buildOrderPageHref\(result\.order\.id\)\)/)
   assert.doesNotMatch(productPurchaseDockSource, /router\.replace\(buildOrderPageHref/)
-  assert.match(ordersPageSource, /href=\{buildOrderPageHref\(order\.id\)\}/)
+  assert.match(ordersPageSource, /href=\{buildOrderPageHref\(order\.id, order\.main_site_url\)\}/)
 })

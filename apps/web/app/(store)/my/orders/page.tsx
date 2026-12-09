@@ -191,7 +191,7 @@ export default function MyOrdersPage() {
                   {t("order.paidAmount")}: <span className="font-semibold text-foreground">{formatYuan(order.actual_amount)}</span>
                 </span>
                 <div className="flex w-full min-w-0 flex-wrap gap-2 sm:w-auto sm:justify-end">
-                  {(order.status === "PAID" || order.status === "DELIVERED") && (
+                  {!order.main_site_url && (order.status === "PAID" || order.status === "DELIVERED") && (
                     <button
                       type="button"
                       onClick={() => { setAfterSaleOrder(order); setAfterSaleOpen(true) }}
@@ -201,7 +201,7 @@ export default function MyOrdersPage() {
                       {t("order.applyAfterSales")}
                     </button>
                   )}
-                  {order.status === "AFTER_SALE" && (
+                  {!order.main_site_url && order.status === "AFTER_SALE" && (
                     <Link
                       href={`/messages?order=${encodeURIComponent(order.id)}`}
                       className="inline-flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-control border border-orange-300/50 bg-orange-50 px-3 py-2 text-center text-xs font-medium text-orange-800 dark:border-orange-500/30 dark:bg-orange-950/20 dark:text-orange-200 sm:flex-none"
@@ -211,14 +211,14 @@ export default function MyOrdersPage() {
                     </Link>
                   )}
                   <Link
-                    href={buildOrderPageHref(order.id)}
+                    href={buildOrderPageHref(order.id, order.main_site_url)}
                     className="inline-flex min-h-9 min-w-0 flex-1 items-center justify-center rounded-control border border-border-strong bg-surface px-3 py-2 text-center text-xs font-medium text-foreground transition-colors hover:bg-surface-muted sm:flex-none"
                   >
                     {t("order.orderDetail")}
                   </Link>
                   {order.status === "PENDING" && (
                     <Link
-                      href={buildOrderPageHref(order.id)}
+                      href={buildOrderPageHref(order.id, order.main_site_url)}
                       className="inline-flex min-h-9 min-w-0 flex-1 items-center justify-center rounded-control bg-primary px-3 py-2 text-center text-xs font-medium text-primary-foreground shadow-sm transition-[background-color,transform] duration-180 hover:bg-primary/90 active:scale-[.98] sm:flex-none"
                     >
                       {t("payment.continuePay")}

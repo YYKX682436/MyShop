@@ -3,6 +3,7 @@ package com.myshop.service.impl;
 import com.myshop.common.PageResult;
 import com.myshop.constant.ErrorCode;
 import com.myshop.constant.OrderStatus;
+import com.myshop.context.SiteRequestContext;
 import com.myshop.entity.Order;
 import com.myshop.entity.OrderItem;
 import com.myshop.entity.User;
@@ -18,6 +19,7 @@ import com.myshop.service.UserService;
 import com.myshop.service.AfterSaleService;
 import com.myshop.service.OrderExpiryService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -35,6 +37,9 @@ import java.util.UUID;
 public class UserServiceImpl implements UserService {
     @org.springframework.beans.factory.annotation.Autowired
     private com.myshop.service.PublicImageResolver publicImageResolver;
+
+    @Value("${app.public-site-url:http://localhost:3000}")
+    private String publicSiteUrl;
 
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
@@ -80,7 +85,10 @@ public class UserServiceImpl implements UserService {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "无效的订单状态: " + status);
             }
         }
-        Page<Order> orderPage = findOrderPage(userId, requestedStatus, pageable);
+        var site = SiteRequestContext.getSite();
+        UUID siteId = site == null ? null : site.getId();
+        boolean includeMainSite = site != null && site.getOwnerId().equals(userId);
+        Page<Order> orderPage = findOrderPage(userId, siteId, includeMainSite, requestedStatus, pageable);
         LocalDateTime now = LocalDateTime.now();
         while (true) {
             List<UUID> expiredIds = orderPage.getContent().stream()
@@ -92,7 +100,7 @@ public class UserServiceImpl implements UserService {
             // Expiry and a concurrent payment both change what this page
             // should contain. A PENDING filter can refill the page with more
             // overdue orders, so validate each replacement page as well.
-            orderPage = findOrderPage(userId, requestedStatus, pageable);
+            orderPage = findOrderPage(userId, siteId, includeMainSite, requestedStatus, pageable);
         }
         List<Order> orders = orderPage.getContent();
         List<UUID> orderIds = orders.stream().map(Order::getId).toList();
@@ -111,30 +119,33 @@ public class UserServiceImpl implements UserService {
                 .orElseGet(Map::of);
 
         var list = orders.stream()
-                .map(order -> toOrderBrief(order,
+                .map(order -> toOrderBrief(order, siteId,
                         itemsByOrderId.getOrDefault(order.getId(), List.of()),
                         afterSaleSummaries.get(order.getId())))
                 .toList();
         return PageResult.of(orderPage, list);
     }
 
-    private Page<Order> findOrderPage(UUID userId, OrderStatus status, PageRequest pageable) {
-        UUID siteId = com.myshop.context.SiteRequestContext.getSiteId();
-        if (siteId != null) return status == null
-                ? orderRepository.findByUserIdAndSubsiteIdOrderByCreatedAtDesc(userId, siteId, pageable)
-                : orderRepository.findByUserIdAndSubsiteIdAndStatusOrderByCreatedAtDesc(userId, siteId, status, pageable);
+    private Page<Order> findOrderPage(UUID userId, UUID siteId, boolean includeMainSite,
+                                      OrderStatus status, PageRequest pageable) {
+        if (siteId != null) {
+            return orderRepository.findCustomerOrdersOnSubsite(userId, siteId, includeMainSite, status, pageable);
+        }
         return status == null
                 ? orderRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
                 : orderRepository.findByUserIdAndStatusOrderByCreatedAtDesc(userId, status, pageable);
     }
 
-    private Map<String, Object> toOrderBrief(Order o, List<OrderItem> items,
+    private Map<String, Object> toOrderBrief(Order o, UUID siteId, List<OrderItem> items,
                                              Map<String, Object> afterSaleSummary) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", o.getId());
         map.put("order_no", o.getOrderNo());
         map.put("actual_amount", o.getActualAmount());
         map.put("status", o.getStatus().name());
+        if (siteId != null && o.getSubsiteId() == null) {
+            map.put("main_site_url", publicSiteUrl);
+        }
         map.put("created_at", o.getCreatedAt());
         map.put("items", items.stream().map(this::toOrderItemBrief).toList());
         if (o.getStatus() == OrderStatus.AFTER_SALE) {
