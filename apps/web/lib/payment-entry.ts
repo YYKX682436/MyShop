@@ -46,8 +46,9 @@ export function shouldSeedPaymentAction(entry: Pick<PaymentEntry, "mode">): bool
   return entry.mode === "payment_page"
 }
 
-export function buildOrderPageHref(orderId: string): string {
-  return `/order/${encodeURIComponent(orderId)}`
+export function buildOrderPageHref(orderId: string, mainSiteUrl?: string): string {
+  const path = `/order/${encodeURIComponent(orderId)}`
+  return mainSiteUrl ? new URL(`${path}?accountOrder=1`, mainSiteUrl).href : path
 }
 
 export function paymentActionStorageKey(orderId: string): string {

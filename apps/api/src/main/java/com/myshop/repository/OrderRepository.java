@@ -39,8 +39,18 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             @Param("scanStartedAt") LocalDateTime scanStartedAt,
             Pageable pageable);
 
-    Page<Order> findByUserIdAndSubsiteIdOrderByCreatedAtDesc(UUID userId, UUID subsiteId, Pageable pageable);
-    Page<Order> findByUserIdAndSubsiteIdAndStatusOrderByCreatedAtDesc(UUID userId, UUID subsiteId, OrderStatus status, Pageable pageable);
+    @Query("""
+            SELECT o FROM Order o
+            WHERE o.userId = :userId
+              AND (o.subsiteId = :subsiteId OR (:includeMainSite = true AND o.subsiteId IS NULL))
+              AND (:status IS NULL OR o.status = :status)
+            ORDER BY o.createdAt DESC, o.id DESC
+            """)
+    Page<Order> findCustomerOrdersOnSubsite(@Param("userId") UUID userId,
+                                           @Param("subsiteId") UUID subsiteId,
+                                           @Param("includeMainSite") boolean includeMainSite,
+                                           @Param("status") OrderStatus status,
+                                           Pageable pageable);
     Page<Order> findByUserIdOrderByCreatedAtDesc(UUID userId, Pageable pageable);
 
     Page<Order> findByUserIdAndStatusOrderByCreatedAtDesc(UUID userId, OrderStatus status, Pageable pageable);
