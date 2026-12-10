@@ -21,6 +21,7 @@ import {
   TableLoadingState,
   maskTechnicalIdsInText,
 } from "@/components/admin/shared"
+import { MerchantApiSettingsCard } from "@/components/admin/users/merchant-api-settings"
 import { UserSecretPrices } from "@/components/admin/users/user-secret-prices"
 import { UserLevelQuickEdit } from "@/components/admin/users/user-level-quick-edit"
 import { UserStatusQuickEdit } from "@/components/admin/users/user-status-quick-edit"
@@ -462,6 +463,7 @@ function Overview({ user, t, locale }: { user: AdminUserDetail; t: Translator; l
         <Info label={t("admin.registeredAt")} value={formatDateTime(user.created_at, locale)} />
       </div>
     </FormSection>
+    {user.open_api_eligible && <MerchantApiSettingsCard key={user.id} userId={user.id} />}
     <FormSection title={t("admin.accountMetrics")}>
       <div className="grid gap-3 sm:grid-cols-3"><Metric label={t("admin.currentBalance")} value={formatYuanValue(user.balance)} /><Metric label={t("admin.successfulOrders")} value={String(user.successful_order_count)} /><Metric label={t("admin.totalSpent")} value={formatYuanValue(user.total_spent)} /></div>
     </FormSection>

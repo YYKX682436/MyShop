@@ -67,12 +67,17 @@ public class MaintenanceFilter implements Filter {
 
         if (cachedMaintenanceEnabled) {
             // Allow requests from authenticated administrators (full access during maintenance)
-            if (isAdminRequest(httpRequest)) {
+            boolean openApi = path.startsWith("/api/v3/");
+            if (!openApi && isAdminRequest(httpRequest)) {
                 chain.doFilter(request, response);
                 return;
             }
 
             HttpServletResponse httpResponse = (HttpServletResponse) response;
+            if (openApi) {
+                com.myshop.openapi.kayixin.KayixinWire.reject(httpResponse, 503, cachedMaintenanceMessage);
+                return;
+            }
             httpResponse.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
             httpResponse.setContentType(MediaType.APPLICATION_JSON_VALUE);
             httpResponse.setCharacterEncoding("UTF-8");

@@ -15,5 +15,7 @@ public interface PublicProductService {
                                                    String sort, boolean inStock,
                                                    BigDecimal priceMin, BigDecimal priceMax);
 
+    java.util.List<PublicProductResponse> summaries(java.util.List<UUID> ids, UUID userId);
+
     PublicProductResponse getProduct(UUID id, UUID requestUserId);
 }

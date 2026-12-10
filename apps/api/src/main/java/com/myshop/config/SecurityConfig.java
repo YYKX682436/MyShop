@@ -65,7 +65,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/orders/*/refresh").permitAll()
                         .requestMatchers(HttpMethod.POST, "/orders/*/repay").permitAll()
                         .requestMatchers("/payments/webhook/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/supplier-callback/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/supplier-callback/**", "/v3/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/uploads/**").permitAll()
                         // Private after-sale evidence is authorized again by

@@ -14,6 +14,9 @@ public interface FulfillmentService {
      */
     Map<String, Object> fulfillOrder(UUID orderId);
 
+    /** Called only for the new single-item card order, while its balance transaction holds the product lock. */
+    void fulfillNewMerchantCards(UUID orderId);
+
     /**
      * Completes the exact current set of waiting manual items under the order
      * lock. A duplicate or stale item is rejected before any mutation.

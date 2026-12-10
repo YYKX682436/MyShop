@@ -81,10 +81,18 @@ public class RateLimitFilter implements Filter {
             }
         }
 
-        TokenBucket bucket = buckets.computeIfAbsent(clientIp,
-                key -> new TokenBucket(cachedRateLimit));
-        if (!bucket.tryConsume(cachedRateLimit)) {
-            rejectTooManyRequests(response, "请求过于频繁，请稍后重试", bucket.retryAfterSeconds());
+        boolean openApi = path.startsWith("/api/v3/");
+        int capacity = openApi ? Math.max(60, cachedRateLimit) : cachedRateLimit;
+        TokenBucket bucket = buckets.computeIfAbsent(openApi ? "open/" + clientIp : clientIp,
+                key -> new TokenBucket(capacity));
+        if (!bucket.tryConsume(capacity)) {
+            if (openApi) {
+                var rejected = (HttpServletResponse) response;
+                rejected.setHeader("Retry-After", Long.toString(bucket.retryAfterSeconds()));
+                com.myshop.openapi.kayixin.KayixinWire.reject(rejected, 429, "请求过于频繁");
+            } else {
+                rejectTooManyRequests(response, "请求过于频繁，请稍后重试", bucket.retryAfterSeconds());
+            }
             return;
         }
 

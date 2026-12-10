@@ -17,6 +17,11 @@ public class ProductCategory extends BaseEntity {
     @Column(nullable = false)
     private String name;
 
+    @org.hibernate.annotations.Generated
+    @Column(name = "category_no", insertable = false, updatable = false)
+    @Setter(lombok.AccessLevel.NONE)
+    private Long categoryNo;
+
     @Column(name = "parent_id")
     private java.util.UUID parentId;
 

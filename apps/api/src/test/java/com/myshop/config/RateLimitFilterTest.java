@@ -120,6 +120,29 @@ class RateLimitFilterTest {
         assertTrue(rejected.getContentAsString().contains("消息发送过于频繁"));
     }
 
+    @Test
+    void openApiBucketAndMaintenanceUseProtocolEnvelope() throws Exception {
+        var configs = mock(SiteConfigRepository.class);
+        var mapper = new ObjectMapper();
+        var rate = new RateLimitFilter(configs, mapper, new ClientIpResolver(""));
+        FilterChain next = (request, response) -> {};
+        for (int i = 0; i < 60; i++) {
+            assertEquals(200, invoke(rate, "POST", "/api/v3/goods/getList", "1.1.1.1", next).getStatus());
+        }
+        var limited = invoke(rate, "POST", "/api/v3/order/getDetail", "1.1.1.1", next);
+        assertEquals(429, limited.getStatus());
+        assertTrue(mapper.readTree(limited.getContentAsByteArray()).has("msg"));
+        assertEquals(200, invoke(rate, "GET", "/api/products", "1.1.1.1", next).getStatus());
+
+        when(configs.findByConfigKey("maintenance_enabled")).thenReturn(Optional.of(config("true")));
+        var maintenance = new MaintenanceFilter(configs, mapper, mock(com.myshop.service.AuthCookieService.class),
+                mock(com.myshop.service.AuthSessionService.class));
+        var unavailable = new MockHttpServletResponse();
+        maintenance.doFilter(request("POST","/api/v3/user/getAccount","1.1.1.1"), unavailable, next);
+        assertEquals(503, unavailable.getStatus());
+        assertEquals("系统维护中，请稍后访问", mapper.readTree(unavailable.getContentAsByteArray()).get("msg").textValue());
+    }
+
     private MockHttpServletRequest request(String method, String path, String publicIp) {
         MockHttpServletRequest request = new MockHttpServletRequest(method, path);
         request.setRequestURI(path);

@@ -35,3 +35,7 @@ video:
 logging:
   level:
     com.myshop: INFO
+
+# PostgreSQL integration cases drive the durable queue explicitly.
+open-api:
+  callback-initial-ms: 3600000

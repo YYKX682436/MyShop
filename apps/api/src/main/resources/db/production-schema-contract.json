@@ -1,8 +1,14 @@
 {
   "version": 1,
-  "migration_count": 77,
-  "latest_migration_version": "77",
+  "migration_count": 78,
+  "latest_migration_version": "78",
   "tables": {
+    "product_categories": ["id", "category_no"],
+    "open_api_credentials": ["user_id", "app_id", "encrypted_secret", "enabled", "ip_whitelist"],
+    "open_api_orders": ["user_id", "outer_number", "order_id", "order_no", "fingerprint", "notify_url"],
+    "open_api_local_cards": ["id", "order_id", "card_key_id", "content_parts"],
+    "open_api_complaints": ["req_id", "order_id", "after_sale_request_id", "notify_url"],
+    "open_api_callback_events": ["id", "order_id", "event_type", "order_snapshot", "state", "due_at", "attempts", "last_error"],
     "backup_settings": ["id", "enabled", "encrypted_password"],
     "media_public_aliases": ["filename", "asset_id", "storage_path"],
     "media_assets": ["id", "storage_path", "display_path", "thumbnail_path", "clear_path", "original_filename", "media_type", "mime_type", "size_bytes", "original_size_bytes", "thumbnail_size_bytes", "clear_size_bytes", "width", "height", "duration_ms", "content_hash", "source_hash", "scope", "uploader_id", "owner_user_id", "created_at", "processing_status", "upload_uri", "declared_size_bytes", "processing_error", "processing_reason", "deleted_at", "cleanup_error", "upload_cleanup_error", "reused_asset_id"],

@@ -65,6 +65,12 @@ public class SupplierCheckout {
         }
     }
 
+    public List<CustomerInputField> fields(UUID productId, UUID specId) {
+        var mapping = mappings.findLocal(productId, specId)
+                .orElseThrow(() -> new SupplierException("MAPPING", "货源商品映射不存在"));
+        return suppliers.runtime(mapping.getAccountId(), true).provider().customerFields(mapping.getSnapshot());
+    }
+
     public Prepared prepare(Product product,UUID specId,int quantity,BigDecimal customerTotal,Object rawInputs) {
         SupplierProductMapping m=mappings.findLocal(product.getId(),specId)
                 .orElseThrow(() -> new SupplierException("MAPPING","货源商品映射不存在"));
