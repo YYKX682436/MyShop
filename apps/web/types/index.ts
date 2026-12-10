@@ -903,12 +903,20 @@ export interface UserNumberConfig {
   has_existing_users: boolean
 }
 
+export interface MerchantApiSettings {
+  app_id: string
+  enabled: boolean
+  ip_whitelist: string
+  secret_suffix?: string | null
+}
+
 export interface AdminUserDetail extends Omit<AdminUserItem, "order_count" | "total_spent"> {
   phone: string | null
   successful_order_count: number
   total_spent: number
   last_login_ip: string | null
   last_login_at: string | null
+  open_api_eligible: boolean
   last_login_ip_location: IpLocation | null
 }
 

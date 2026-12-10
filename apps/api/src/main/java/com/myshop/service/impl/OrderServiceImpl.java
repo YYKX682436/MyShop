@@ -138,14 +138,31 @@ public class OrderServiceImpl implements OrderService {
     private Map<String, Object> createOrderTransaction(Map<String, Object> req, UUID userId, String clientIp, String sessionToken) {
         java.util.concurrent.atomic.AtomicReference<OrderExpiredException> expired = new java.util.concurrent.atomic.AtomicReference<>();
         Map<String, Object> result = transactions.execute(status -> {
-            try { return createDirectOrderLocked(req, userId, clientIp, sessionToken); }
+            try { return createDirectOrderLocked(req, userId, clientIp, sessionToken, null); }
             catch (OrderExpiredException exception) { expired.set(exception); return null; }
         });
         if (expired.get() != null) throw expired.get();
         return result;
     }
 
-    private Map<String, Object> createDirectOrderLocked(Map<String, Object> req, UUID userId, String clientIp, String sessionToken) {
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID createMerchantBalanceOrder(com.myshop.openapi.MerchantOrders.Purchase purchase, UUID userId, String clientIp) {
+        if (userId == null || SiteRequestContext.getSite() != null)
+            throw new BusinessException(ErrorCode.FORBIDDEN, "仅支持主站普通用户");
+        UUID productId = productRepository.findIdByBusinessNumber(purchase.productNo())
+                .orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND, "商品不存在"));
+        Map<String,Object> req = new LinkedHashMap<>();
+        req.put("payment_method", "BALANCE");
+        req.put("product_id", productId.toString());
+        req.put("spec_id", purchase.specId() == null ? null : purchase.specId().toString());
+        req.put("quantity", purchase.quantity());
+        var result = createDirectOrderLocked(req, userId, clientIp, null, purchase);
+        return (UUID) ((Map<?,?>) result.get("order")).get("id");
+    }
+
+    private Map<String, Object> createDirectOrderLocked(Map<String, Object> req, UUID userId, String clientIp,
+            String sessionToken, com.myshop.openapi.MerchantOrders.Purchase purchase) {
         String device = (String) req.get("device");
         Object requestedPaymentMethod = req.get("payment_method");
         String guestSession = userId == null ? clean(sessionToken) : null;
@@ -214,6 +231,8 @@ public class OrderServiceImpl implements OrderService {
         User currentUser = reloadAuthenticatedUser(userId, isBalancePaymentRequested(requestedPaymentMethod) || site != null);
         if (currentUser != null && !SubsiteAccess.permits(currentUser))
             throw new BusinessException(ErrorCode.FORBIDDEN, "账号不属于当前站点");
+        if (purchase != null && currentUser.getRole() != UserRole.USER)
+            throw new BusinessException(ErrorCode.FORBIDDEN, "仅支持主站普通用户");
         boolean adminPickup = isEnabledAdministrator(currentUser);
 
         OrderPaymentMethod paymentMethod = null;
@@ -233,6 +252,12 @@ public class OrderServiceImpl implements OrderService {
         }
 
         ProductSpec spec = resolveSellableSpec(product, specId);
+
+        if (purchase != null) {
+            var fields = new ArrayList<>(ProductRules.currentFields(product));
+            if (supplierProduct) fields.addAll(supplierCheckout.fields(productId, specId));
+            req.put("customer_inputs", purchase.customerInputs(fields));
+        }
 
         List<com.myshop.model.CustomerInputValue> customerInputs = supplierProduct ? null
                 : ProductRules.normalizeCustomerInputs(product, req);
@@ -260,7 +285,7 @@ public class OrderServiceImpl implements OrderService {
         boolean freeOrder = site != null && userId != null && price.pricingSource() == PricingSource.SUBSITE
                 && supplyPrice != null && supplyPrice.signum() == 0 && unitPrice.signum() == 0
                 && paymentMethod == OrderPaymentMethod.BALANCE && !supplierProduct;
-        if (!adminPickup) {
+        if (!adminPickup && purchase == null) {
             BigDecimal expectedUnitPrice = parseExpectedUnitPrice(req.get("expected_unit_price"), freeOrder);
             if (expectedUnitPrice == null) {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "expected_unit_price 必填");
@@ -273,6 +298,8 @@ public class OrderServiceImpl implements OrderService {
 
         StockMode stockMode = product.getStockMode();
         BigDecimal totalAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        if (purchase != null && purchase.safePrice().signum() > 0 && totalAmount.compareTo(purchase.safePrice()) > 0)
+            throw new BusinessException(ErrorCode.PRICE_CHANGED, "订单总金额超过 safePrice");
         if (totalAmount.signum() < 0 || (totalAmount.signum() == 0 && !freeOrder)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "订单金额异常，请联系客服");
         }

@@ -23,6 +23,7 @@ public record AdminUserDetailResponse(
         LocalDateTime createdAt,
         String lastLoginIp,
         LocalDateTime lastLoginAt,
+        boolean openApiEligible,
         IpLocationResponse lastLoginIpLocation
     ) {
 }

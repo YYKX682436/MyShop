@@ -111,6 +111,10 @@ public class SupplierComplaintNotifications {
     public record Download(byte[] bytes,String contentType) { @Override public String toString(){return "Download[redacted]";} }
     private record Access(String key,String mime,long size,UUID owner) {}
     private record Evidence(byte[] bytes,String extension,String mime) { @Override public String toString(){return "Evidence[redacted]";} }
+    public List<MultipartFile> decodeImages(List<String> encoded) {
+        return validateEvidence(encoded).stream().<MultipartFile>map(e -> new EvidenceFile(e.bytes(), e.extension(), e.mime())).toList();
+    }
+
     public List<String> validateImages(List<String> encoded) {
         return validateEvidence(encoded).stream().map(Evidence::mime).toList();
     }

@@ -27,6 +27,7 @@ import type {
   OrderCardKey,
   AdminUserItem,
   AdminUserDetail,
+  MerchantApiSettings,
   UserSecretPrice,
   AdminUserOrder,
   AdminResetPasswordResponse,
@@ -1044,6 +1045,12 @@ export interface AdminPricingPreviewPayload {
 // ============================================================
 
 export const adminUserApi = {
+  getOpenApi: (id: string) => request<MerchantApiSettings>(`/admin/users/${id}/open-api`),
+  saveOpenApi: (id: string, enabled: boolean, whitelist: string) =>
+    request<MerchantApiSettings>(`/admin/users/${id}/open-api`, {
+      method: "PUT", body: JSON.stringify({ enabled, ip_whitelist: whitelist }),
+    }),
+  rotateOpenApi: (id: string) => request<{ app_secret: string }>(`/admin/users/${id}/open-api/secret`, { method: "POST" }),
   getList: (params: { page?: number; page_size?: number; keyword?: string; is_deleted?: 0 | 1; user_level_id?: string }) => {
     const qs = buildQuery(params)
     return request<PaginatedData<AdminUserItem>>(`/admin/users?${qs}`)

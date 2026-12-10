@@ -373,6 +373,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                 orderCount(metrics),
                 totalSpent(metrics),
                 user.getIsDeleted(), user.getCreatedAt(), user.getLastLoginIp(), user.getLastLoginAt(),
+                user.getRole() == UserRole.USER && user.getSubsiteId() == null && user.getIsDeleted() == 0,
                 ipLocation(user.getLastLoginIp()));
     }
 

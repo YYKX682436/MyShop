@@ -1,0 +1,858 @@
+package com.myshop.openapi;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doReturn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.myshop.context.RequestContext;
+import com.myshop.service.AfterSaleService;
+import com.myshop.service.FulfillmentService;
+import com.myshop.service.impl.IntegrationPostgres;
+import com.myshop.supplier.*;
+import com.myshop.supplier.kayixin.*;
+import com.sun.net.httpserver.HttpServer;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import java.math.BigDecimal;
+import java.net.*;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.*;
+import java.util.concurrent.*;
+
+@EnabledIf("available")
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "app.public-site-url=http://localhost",
+            "SUPPLIER_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "open-api.callback-initial-ms=3600000",
+            "OPEN_API_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        })
+class MerchantApiPostgresTest {
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path privateFiles;
+    static final IntegrationPostgres DB = new IntegrationPostgres();
+
+    static boolean available() {
+        return DB.available();
+    }
+
+    @DynamicPropertySource
+    static void pg(DynamicPropertyRegistry r) {
+        r.add("private-upload.path", () -> privateFiles.toString());
+        r.add("spring.datasource.url", DB::getJdbcUrl);
+        r.add("spring.datasource.username", DB::getUsername);
+        r.add("spring.datasource.password", DB::getPassword);
+        r.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        r.add("spring.flyway.enabled", () -> true);
+        r.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+    }
+
+    @AfterAll
+    static void close() {
+        DB.close();
+    }
+
+    @Autowired JdbcTemplate jdbc;
+    @Autowired com.myshop.service.AuthSessionService sessions;
+    @Autowired com.myshop.repository.UserRepository users;
+    @Autowired Environment environment;
+    @Autowired MerchantCredentials credentials;
+    @Autowired MerchantCallbackQueue queue;
+    @Autowired KayixinProvider client;
+    @Autowired KayixinCallbackCodec codec;
+    @Autowired AfterSaleService afterSales;
+    @Autowired FulfillmentService fulfillment;
+    @MockitoSpyBean CallbackDestination destinations;
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    SupplierPurchaseWorker upstreamWorker;
+
+    @Autowired SupplierPurchaseTransactions purchases;
+    @Autowired SupplierSecretCipher supplierCipher;
+    final ObjectMapper json = new ObjectMapper();
+    UUID user;
+    SupplierModels.Connection connection;
+    String origin;
+    final String callback = "https://merchant.example/notify";
+    HttpServer receiver;
+
+    record Received(com.sun.net.httpserver.Headers headers, byte[] body) {}
+
+    final BlockingQueue<Received> received = new LinkedBlockingQueue<>();
+    volatile boolean acknowledge = true;
+
+    @BeforeEach
+    void setup() throws Exception {
+        origin = "http://localhost:" + environment.getRequiredProperty("local.server.port");
+        user = member();
+        connection = enable(user);
+        receiver = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        URI target = URI.create("http://localhost:" + receiver.getAddress().getPort() + "/notify");
+        // Substitute just the resolved destination in this fixture. Signing, HTTP transport and ack
+        // are real.
+        doReturn(
+                        new CallbackDestination.Target(
+                                target, new InetAddress[] {InetAddress.getLoopbackAddress()}))
+                .when(destinations)
+                .resolve(callback);
+        receiver.createContext(
+                "/notify",
+                exchange -> {
+                    try (exchange) {
+                        received.add(
+                                new Received(
+                                        exchange.getRequestHeaders(),
+                                        exchange.getRequestBody().readAllBytes()));
+                        byte[] reply = (acknowledge ? "ok" : "no").getBytes(StandardCharsets.UTF_8);
+                        exchange.sendResponseHeaders(200, reply.length);
+                        exchange.getResponseBody().write(reply);
+                    }
+                });
+        receiver.start();
+    }
+
+    @AfterEach
+    void stop() {
+        if (receiver != null) receiver.stop(0);
+    }
+
+    UUID member() {
+        String name = "open-" + UUID.randomUUID();
+        return jdbc.queryForObject(
+                """
+                INSERT INTO users(username,email,password_hash,role,user_no,user_level_id,balance)
+                SELECT ?,?,'test','USER',(select coalesce(max(user_no),9999)+1 from users),id,100
+                FROM user_levels WHERE is_default RETURNING id
+                """,
+                UUID.class,
+                name,
+                name + "@example.test");
+    }
+
+    SupplierModels.Connection enable(UUID id) {
+        String key = credentials.rotate(id);
+        credentials.update(id, new MerchantCredentials.Update(true, ""));
+        return new SupplierModels.Connection(origin, credentials.settings(id).appId(), key);
+    }
+
+    @Test
+    void authenticationAndScopedCredentials() throws Exception {
+        assertEquals(32, connection.secret().length());
+        assertEquals(connection.secret().substring(28), credentials.settings(user).secretSuffix());
+        assertFalse(
+                jdbc.queryForObject(
+                                "select encrypted_secret from open_api_credentials where user_id=?",
+                                String.class,
+                                user)
+                        .contains(connection.secret()));
+        assertEquals(0, client.account(connection).balance().compareTo(new BigDecimal("100")));
+        com.myshop.context.SiteRequestContext.set(new com.myshop.entity.Subsite());
+        try {
+            assertThrows(
+                    com.myshop.exception.BusinessException.class,
+                    () ->
+                            credentials.authenticate(
+                                    connection.appId(),
+                                    String.valueOf(System.currentTimeMillis() / 1000),
+                                    "127.0.0.1",
+                                    key -> new byte[0]));
+        } finally {
+            com.myshop.context.SiteRequestContext.clear();
+        }
+        for (String path : List.of("user/transfer", "cdkey/create")) {
+            JsonNode unsupported = signed(path, "{}");
+            assertNotEquals(1000, unsupported.get("code").intValue());
+            assertEquals("暂不支持该接口", unsupported.get("msg").asText());
+        }
+        assertNotNull(
+                jdbc.queryForObject(
+                        "select last_used_at from open_api_credentials where user_id=?",
+                        java.sql.Timestamp.class,
+                        user));
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.account(
+                                new SupplierModels.Connection(origin, connection.appId(), "bad")));
+        String old = String.valueOf(System.currentTimeMillis() / 1000 - 301);
+        var req =
+                HttpRequest.newBuilder(URI.create(origin + "/api/v3/user/getAccount"))
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .header("X-App-Id", connection.appId())
+                        .header("X-Version", "3.0")
+                        .header("X-Timestamp", old)
+                        .header(
+                                "X-Signature",
+                                KayixinProvider.signature(
+                                        connection.appId(),
+                                        connection.secret(),
+                                        "3.0",
+                                        old,
+                                        new byte[0]))
+                        .build();
+        assertNotEquals(
+                1000,
+                json.readTree(
+                                HttpClient.newHttpClient()
+                                        .send(req, HttpResponse.BodyHandlers.ofByteArray())
+                                        .body())
+                        .get("code")
+                        .asInt());
+        credentials.update(user, new MerchantCredentials.Update(true, "8.8.8.8"));
+        assertThrows(SupplierException.class, () -> client.account(connection));
+        credentials.update(user, new MerchantCredentials.Update(false, ""));
+        assertThrows(SupplierException.class, () -> client.account(connection));
+        credentials.update(user, new MerchantCredentials.Update(true, "127.0.0.1\n::1"));
+        assertNotNull(client.account(connection));
+        credentials.rotate(user);
+        assertThrows(SupplierException.class, () -> client.account(connection));
+    }
+
+    @Test
+    void catalogConcurrentBalanceCheckoutAndEncryptedCallback() throws Exception {
+        UUID root =
+                jdbc.queryForObject(
+                        "insert into product_categories(name) values (?) returning id",
+                        UUID.class,
+                        "root-" + UUID.randomUUID());
+        var child =
+                jdbc.queryForMap(
+                        "insert into product_categories(name,parent_id) values ('open-child',?)"
+                                + " returning id,category_no",
+                        root);
+        long dir = (long) child.get("category_no");
+        assertTrue(dir > 0);
+        assertThrows(
+                org.springframework.dao.DataAccessException.class,
+                () ->
+                        jdbc.update(
+                                "update product_categories set category_no=category_no+10 where"
+                                        + " id=?",
+                                root));
+        assertTrue(
+                client.categories(connection).stream()
+                        .flatMap(c -> c.children().stream())
+                        .anyMatch(c -> c.id().equals("" + dir)));
+        var product =
+                jdbc.queryForMap(
+                        """
+                        INSERT INTO products(product_no,title,category_id,retail_price,cost_price,spec_enabled,cover_url)
+                        VALUES(nextval('product_no_sequence'),'API 卡',?,10,2,true,'/api/uploads/test.webp') RETURNING id,product_no
+                        """,
+                        child.get("id"));
+        String no = product.get("product_no").toString();
+        UUID spec =
+                jdbc.queryForObject(
+                        "insert into product_specs(product_id,name,retail_price,cost_price) values"
+                                + " (?,'年卡',10,2) returning id",
+                        UUID.class,
+                        product.get("id"));
+        jdbc.update(
+                """
+                INSERT INTO product_level_price_overrides(product_id,spec_id,user_level_id,price)
+                SELECT ?,?,id,9 FROM user_levels WHERE is_default
+                """,
+                product.get("id"),
+                spec);
+        assertEquals(
+                0,
+                client.detail(connection, no)
+                        .skus()
+                        .getFirst()
+                        .cost()
+                        .compareTo(new BigDecimal("9")));
+        jdbc.update(
+                "insert into user_secret_prices(user_id,product_id,spec_id,price) values (?,?,?,7)",
+                user,
+                product.get("id"),
+                spec);
+        for (int i = 0; i < 2; i++)
+            jdbc.update(
+                    """
+                    INSERT INTO card_keys(product_id,spec_id,content_parts,content_fingerprint,status)
+                    VALUES (?,?,jsonb_build_array('卡号'::text,cast(? as text)),?,'AVAILABLE')
+                    """,
+                    product.get("id"),
+                    spec,
+                    "pwd" + i,
+                    UUID.randomUUID().toString());
+        var page = client.list(connection, no, "" + dir, 1);
+        assertEquals(1, page.reportedCount());
+        assertEquals(0, page.items().getFirst().cost().compareTo(new BigDecimal("7")));
+        JsonNode filtered =
+                signed(
+                        "goods/getList",
+                        json.writeValueAsString(
+                                Map.of(
+                                        "page",
+                                        1,
+                                        "skuType",
+                                        "1",
+                                        "goodsType",
+                                        "1",
+                                        "showDirId",
+                                        "1",
+                                        "keyWord",
+                                        no)));
+        var listing = filtered.get("data").get("items").get(0);
+        assertTrue(listing.get("dirIds").toString().contains(Long.toString(dir)));
+        assertEquals("http://localhost/api/uploads/test.webp", listing.get("imgUrl").asText());
+        assertEquals(
+                0,
+                signed(
+                                "goods/getList",
+                                json.writeValueAsString(Map.of("goodsType", "3", "keyWord", no)))
+                        .get("data")
+                        .get("allCount")
+                        .intValue());
+        var sku = client.detail(connection, no).skus().getFirst();
+        assertEquals(2, sku.stock());
+        assertEquals(spec.toString(), sku.id());
+        String outer = "open-" + UUID.randomUUID();
+        var request =
+                new SupplierModels.PurchaseRequest(
+                        no, 2, callback, outer, new BigDecimal("14"), sku.id(), List.of());
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.createPurchase(
+                                connection,
+                                new SupplierModels.PurchaseRequest(
+                                        no,
+                                        2,
+                                        callback,
+                                        outer,
+                                        new BigDecimal("7"),
+                                        sku.id(),
+                                        List.of())));
+        assertEquals(0, client.account(connection).balance().compareTo(new BigDecimal("100")));
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            CountDownLatch gate = new CountDownLatch(1);
+            var futures = new ArrayList<Future<SupplierModels.CreatedPurchase>>();
+            for (int i = 0; i < 5; i++)
+                futures.add(
+                        pool.submit(
+                                () -> {
+                                    gate.await();
+                                    return client.createPurchase(connection, request);
+                                }));
+            gate.countDown();
+            var first = futures.getFirst().get(15, TimeUnit.SECONDS);
+            assertEquals(2, first.cards().size());
+            for (var f : futures) assertEquals(first, f.get(15, TimeUnit.SECONDS));
+        }
+        var detail = client.purchaseDetail(connection, outer);
+        assertEquals(3, detail.status());
+        assertEquals(2, detail.cards().size());
+        assertEquals(0, client.account(connection).balance().compareTo(new BigDecimal("86")));
+        assertEquals(
+                1,
+                jdbc.queryForObject(
+                        "select count(*) from balance_transactions where user_id=?",
+                        Integer.class,
+                        user));
+        assertEquals(
+                detail.orderNumber(),
+                signed(
+                                "order/getDetail",
+                                json.writeValueAsString(
+                                        Map.of("orderNumber", detail.orderNumber())))
+                        .get("data")
+                        .get("orderNumber")
+                        .textValue());
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.createPurchase(
+                                connection,
+                                new SupplierModels.PurchaseRequest(
+                                        no,
+                                        1,
+                                        callback,
+                                        outer,
+                                        new BigDecimal("14"),
+                                        sku.id(),
+                                        List.of())));
+        var other = enable(member());
+        assertThrows(SupplierException.class, () -> client.purchaseDetail(other, outer));
+        assertThrows(
+                SupplierException.class,
+                () -> client.cardDetail(other, detail.cards().getFirst().id()));
+        assertEquals(
+                0, client.cardDetail(connection, detail.cards().getFirst().id()).cancelRequest());
+        assertThrows(SupplierException.class, () -> client.requestRefund(connection, outer));
+        assertThrows(
+                SupplierException.class,
+                () -> client.voidCard(connection, detail.cards().getFirst().id()));
+        acknowledge = false;
+        assertTrue(queue.deliverNext());
+        takeVerified();
+        assertFalse(queue.deliverNext());
+        jdbc.update("update open_api_callback_events set due_at=now() where state='PENDING'");
+        acknowledge = true;
+        assertTrue(queue.deliverNext());
+        JsonNode event = takeVerified();
+        assertEquals(3, event.get("status").asInt());
+        assertEquals(
+                detail.cards(),
+                codec.decryptCards(event.get("cards").textValue(), connection.secret()));
+        assertFalse(queue.deliverNext());
+    }
+
+    @Test
+    void manualDeliveryComplaintEvidenceRepliesAndRefundAreDurable() throws Exception {
+        UUID category =
+                jdbc.queryForObject(
+                        "insert into product_categories(name) values (?) returning id",
+                        UUID.class,
+                        "manual-" + UUID.randomUUID());
+        String no =
+                jdbc.queryForObject(
+                        """
+                        INSERT INTO products(product_no,title,category_id,retail_price,cost_price,stock_mode,delivery_type,customer_input_fields)
+                        VALUES(nextval('product_no_sequence'),'人工充值',?,15,2,'UNLIMITED','MANUAL','[{"id":"account","label":"账号"}]')
+                        RETURNING product_no
+                        """,
+                        String.class,
+                        category);
+        var product = client.detail(connection, no);
+        assertEquals(3, product.goodsType());
+        assertEquals(999999, product.skus().getFirst().stock());
+        assertEquals("账号", client.customerFields(product.snapshot()).getFirst().label());
+        String outer = "manual-" + UUID.randomUUID();
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.createPurchase(
+                                connection,
+                                new SupplierModels.PurchaseRequest(
+                                        no, 1, callback, outer, BigDecimal.ZERO, "", List.of())));
+        var created =
+                client.createPurchase(
+                        connection,
+                        new SupplierModels.PurchaseRequest(
+                                no,
+                                1,
+                                callback,
+                                outer,
+                                BigDecimal.ZERO,
+                                "",
+                                List.of(new SupplierModels.Attachment("账号", "12345"))));
+        assertTrue(created.cards().isEmpty());
+        assertEquals(1, client.purchaseDetail(connection, outer).status());
+        var item =
+                jdbc.queryForMap(
+                        """
+                        SELECT i.id,i.order_id,i.customer_inputs->0->>'value' AS value FROM order_items i
+                        JOIN open_api_orders m ON m.order_id=i.order_id WHERE m.user_id=? AND m.outer_number=?
+                        """,
+                        user,
+                        outer);
+        assertEquals("12345", item.get("value"));
+        UUID order = (UUID) item.get("order_id");
+        fulfillment.completeManualItems(
+                order,
+                List.of(
+                        new FulfillmentService.ManualFulfillmentItem(
+                                (UUID) item.get("id"), "充值完成")));
+        var image = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(
+                new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "png",
+                image);
+        var invalid =
+                new SupplierModels.ComplaintRequest(
+                        created.orderNumber(), "充值问题", "需要人工处理", callback, List.of("AAAA"));
+        assertThrows(SupplierException.class, () -> client.createComplaint(connection, invalid));
+        var request =
+                new SupplierModels.ComplaintRequest(
+                        created.orderNumber(),
+                        "充值问题",
+                        "需要人工处理",
+                        callback,
+                        List.of(Base64.getEncoder().encodeToString(image.toByteArray())));
+        long reqId = client.createComplaint(connection, request).requestId();
+        assertEquals(reqId, client.createComplaint(connection, request).requestId());
+        UUID afterSale =
+                jdbc.queryForObject(
+                        "select after_sale_request_id from open_api_complaints where req_id=?",
+                        UUID.class,
+                        reqId);
+        assertEquals(
+                1,
+                jdbc.queryForObject(
+                        "select count(*) from after_sale_attachments where request_id=?",
+                        Integer.class,
+                        afterSale));
+        assertEquals(9, client.requestRefund(connection, outer).status());
+        UUID admin =
+                jdbc.queryForObject(
+                        """
+                        INSERT INTO users(username,email,password_hash,role) VALUES (?,?,'test','ADMIN') RETURNING id
+                        """,
+                        UUID.class,
+                        "admin-" + UUID.randomUUID(),
+                        UUID.randomUUID() + "@example.test");
+        RequestContext.set(new RequestContext.UserInfo(admin, "admin", "ADMIN"));
+        try {
+            afterSales.replyFromAdminWithContext(
+                    order, afterSale, 1, "已受理", List.of(), UUID.randomUUID());
+        } finally {
+            RequestContext.clear();
+        }
+        var followup =
+                new SupplierModels.ComplaintRequest(
+                        created.orderNumber(), null, "补充证据", null, List.of());
+        long followupId = client.createComplaint(connection, followup).requestId();
+        assertTrue(followupId > reqId);
+        assertEquals(followupId, client.createComplaint(connection, followup).requestId());
+        RequestContext.set(new RequestContext.UserInfo(admin, "admin", "ADMIN"));
+        try {
+            afterSales.approve(order, true, false);
+        } finally {
+            RequestContext.clear();
+        }
+        assertEquals(5, client.purchaseDetail(connection, outer).status());
+        assertEquals(
+                0,
+                client.purchaseDetail(connection, outer)
+                        .refunded()
+                        .compareTo(new BigDecimal("15")));
+        assertEquals(0, client.account(connection).balance().compareTo(new BigDecimal("100")));
+        List<Integer> orderStates = new ArrayList<>(), complaintStates = new ArrayList<>();
+        while (queue.deliverNext()) {
+            JsonNode event = takeVerified();
+            if (!event.has("reqId")) orderStates.add(event.get("status").intValue());
+            else {
+                assertEquals(
+                        complaintStates.size() < 2 ? reqId : followupId,
+                        event.get("reqId").longValue());
+                if (event.get("status").asInt() == 2)
+                    assertEquals("已受理", event.get("replay").asText());
+                complaintStates.add(event.get("status").asInt());
+            }
+        }
+        assertEquals(List.of(3, 9, 5), orderStates);
+        assertEquals(List.of(1, 2, 1, 3), complaintStates);
+    }
+
+    @Test
+    void supplierFulfillmentMaintainsCardOwnership() throws Exception {
+        UUID category =
+                jdbc.queryForObject(
+                        "insert into product_categories(name) values (?) returning id",
+                        UUID.class,
+                        "supplier-" + UUID.randomUUID());
+        var product =
+                jdbc.queryForMap(
+                        """
+                        INSERT INTO products(product_no,title,category_id,retail_price,cost_price,stock_mode)
+                        VALUES(nextval('product_no_sequence'),'供应商卡券',?,9,2,'SUPPLIER') RETURNING id,product_no
+                        """,
+                        category);
+        UUID account = UUID.randomUUID();
+        jdbc.update(
+                """
+                INSERT INTO supplier_accounts(id,name,provider_type,base_url,app_id,encrypted_secret)
+                VALUES (?,'test','KAYIXIN','https://supplier.invalid','test',?)
+                """,
+                account,
+                supplierCipher.encrypt("0123456789abcdef0123456789abcdef"));
+        jdbc.update(
+                """
+                INSERT INTO supplier_product_mappings(id,account_id,remote_goods_id,product_id,goods_type,sku_type,cost,
+                    stock,goods_status,sku_status,multiple,min_quantity,max_quantity,snapshot,last_synced_at,last_attempt_at)
+                VALUES (?,?,'1234',?,1,0,1,20,1,1,2,1,4,'{}',now(),now())
+                """,
+                UUID.randomUUID(),
+                account,
+                product.get("id"));
+        String no = product.get("product_no").toString(), outer = "supply-" + UUID.randomUUID();
+        var detail = client.detail(connection, no);
+        assertEquals(20, detail.skus().getFirst().stock());
+        assertEquals(1, detail.goodsType());
+        assertEquals(2, detail.multiple());
+        assertEquals(0, detail.skus().getFirst().cost().compareTo(new BigDecimal("4.50")));
+        assertEquals(4, detail.maxQuantity());
+        var created =
+                client.createPurchase(
+                        connection,
+                        new SupplierModels.PurchaseRequest(
+                                no, 1, callback, outer, new BigDecimal("9"), "", List.of()));
+        assertTrue(created.cards().isEmpty());
+        var purchase =
+                jdbc.queryForMap(
+                        """
+                        select p.id,p.outer_number from supplier_purchases p join open_api_orders o on o.order_id=p.order_id
+                        where o.user_id=? and o.outer_number=?
+                        """,
+                        user,
+                        outer);
+        UUID id = (UUID) purchase.get("id");
+        var upstreamCards =
+                List.of(
+                        new SupplierModels.Card("remote-1", "A", "secret1", 0, 1),
+                        new SupplierModels.Card("remote-2", "B", "secret2", 0, 1));
+        purchases.applyDetail(
+                id,
+                new SupplierModels.PurchaseDetail(
+                        "123456",
+                        (String) purchase.get("outer_number"),
+                        3,
+                        1,
+                        new BigDecimal("2"),
+                        BigDecimal.ZERO,
+                        "完成",
+                        "",
+                        "",
+                        "",
+                        upstreamCards),
+                java.time.LocalDateTime.now());
+        var result = client.purchaseDetail(connection, outer);
+        assertEquals(3, result.status());
+        assertEquals(2, result.cards().size());
+        var card = result.cards().getFirst();
+        assertFalse(card.id().startsWith("remote-"));
+        assertEquals(0, client.cardDetail(connection, card.id()).cancelRequest());
+        assertTrue(queue.deliverNext());
+        assertEquals(
+                result.cards(),
+                codec.decryptCards(takeVerified().get("cards").textValue(), connection.secret()));
+
+        jdbc.update(
+                """
+                UPDATE supplier_product_mappings SET snapshot=cast(? AS jsonb) WHERE product_id=?
+                """,
+                """
+                {"rechargeTemplates":[{"type":0,"title":"文本","required":1},{"type":1,"title":"图片","required":0},
+                {"type":13,"title":"数值","required":1},{"type":14,"title":"选择","required":1,"options":[{"name":"甲","value":"a"}]},
+                {"type":15,"title":"多行","required":0},{"type":16,"title":"联动","required":1,
+                "options":[{"name":"区域","value":"region","children":[{"name":"城市","value":"city"}]}]}]}
+                """,
+                product.get("id"));
+        var exported = client.customerFields(client.detail(connection, no).snapshot());
+        assertEquals(
+                List.of("TEXT", "IMAGE", "NUMBER", "SELECT", "MULTILINE", "CASCADE"),
+                exported.stream().map(f -> f.type().name()).toList());
+        assertEquals("city", exported.getLast().options().getFirst().children().getFirst().value());
+    }
+
+    @Test
+    void unpaidInputsDoNotDebitAndRejectedComplaintTerminatesRetries() throws Exception {
+        UUID category =
+                jdbc.queryForObject(
+                        "insert into product_categories(name) values (?) returning id",
+                        UUID.class,
+                        "reject-" + UUID.randomUUID());
+        String no =
+                jdbc.queryForObject(
+                        """
+                        INSERT INTO products(product_no,title,category_id,retail_price,cost_price,stock_mode,delivery_type)
+                        VALUES(nextval('product_no_sequence'),'人工',?,60,2,'UNLIMITED','MANUAL') RETURNING product_no
+                        """,
+                        String.class,
+                        category);
+        String outer = "reject-" + UUID.randomUUID();
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.createPurchase(
+                                connection,
+                                new SupplierModels.PurchaseRequest(
+                                        no,
+                                        1,
+                                        "http://169.254.169.254/callback",
+                                        outer,
+                                        BigDecimal.ZERO,
+                                        "",
+                                        List.of())));
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.createPurchase(
+                                connection,
+                                new SupplierModels.PurchaseRequest(
+                                        no, 2, "", outer, BigDecimal.ZERO, "", List.of())));
+        assertEquals(
+                0,
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM orders WHERE user_id=?", Integer.class, user));
+        var created =
+                client.createPurchase(
+                        connection,
+                        new SupplierModels.PurchaseRequest(
+                                no, 1, "", outer, BigDecimal.ZERO, "", List.of()));
+        client.createComplaint(
+                connection,
+                new SupplierModels.ComplaintRequest(
+                        created.orderNumber(), "申请处理", "请核实订单", callback, List.of()));
+        assertEquals(8, client.purchaseDetail(connection, outer).status());
+        UUID order =
+                jdbc.queryForObject(
+                        "select order_id from open_api_orders where user_id=? and outer_number=?",
+                        UUID.class,
+                        user,
+                        outer);
+        UUID admin =
+                jdbc.queryForObject(
+                        "insert into users(username,email,password_hash,role) values"
+                                + " (?,?,'test','ADMIN') returning id",
+                        UUID.class,
+                        "admin-" + UUID.randomUUID(),
+                        UUID.randomUUID() + "@example.test");
+        RequestContext.set(new RequestContext.UserInfo(admin, "admin", "ADMIN"));
+        try {
+            afterSales.reject(order, "已核实");
+        } finally {
+            RequestContext.clear();
+        }
+        assertThrows(
+                SupplierException.class,
+                () ->
+                        client.createComplaint(
+                                connection,
+                                new SupplierModels.ComplaintRequest(
+                                        created.orderNumber(),
+                                        "再次申诉",
+                                        "另一条申诉",
+                                        callback,
+                                        List.of())));
+        assertEquals(1, client.purchaseDetail(connection, outer).status());
+        assertTrue(queue.deliverNext());
+        assertEquals(1, takeVerified().get("status").asInt());
+        acknowledge = false;
+        for (int i = 0; i < 8; i++) {
+            jdbc.update(
+                    "update open_api_callback_events set due_at=now() where order_id=? and"
+                            + " state='PENDING'",
+                    order);
+            assertTrue(queue.deliverNext());
+            var notice = takeVerified();
+            assertEquals(4, notice.get("status").asInt());
+            assertEquals("已核实", notice.get("replay").asText());
+        }
+        assertFalse(queue.deliverNext());
+        assertEquals(
+                8,
+                jdbc.queryForObject(
+                        "select attempts from open_api_callback_events where order_id=? and"
+                                + " state='FAILED'",
+                        Integer.class,
+                        order));
+    }
+
+    @Test
+    void adminRoutesRevealSecretOnlyOnRotation() throws Exception {
+        UUID admin =
+                jdbc.queryForObject(
+                        "insert into users(username,email,password_hash,role) values"
+                                + " (?,?,'test','ADMIN') returning id",
+                        UUID.class,
+                        "admin-" + UUID.randomUUID(),
+                        UUID.randomUUID() + "@example.test");
+        String url = origin + "/api/admin/users/" + user + "/open-api";
+        var http = HttpClient.newHttpClient();
+        String memberToken = sessions.create(users.findById(user).orElseThrow()).value();
+        assertEquals(
+                403,
+                http.send(
+                                HttpRequest.newBuilder(URI.create(url))
+                                        .header("Cookie", "myshop_access_token=" + memberToken)
+                                        .GET()
+                                        .build(),
+                                HttpResponse.BodyHandlers.discarding())
+                        .statusCode());
+        String cookie =
+                "myshop_access_token="
+                        + sessions.create(users.findById(admin).orElseThrow()).value()
+                        + "; myshop_csrf=test-csrf";
+        var rotated =
+                http.send(
+                        HttpRequest.newBuilder(URI.create(url + "/secret"))
+                                .header("Cookie", cookie)
+                                .header("X-CSRF-Token", "test-csrf")
+                                .POST(HttpRequest.BodyPublishers.noBody())
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+        assertTrue(rotated.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        String key = json.readTree(rotated.body()).get("data").get("app_secret").textValue();
+        assertTrue(key.matches("[0-9a-f]{32}"));
+        var saved =
+                http.send(
+                        HttpRequest.newBuilder(URI.create(url))
+                                .header("Cookie", cookie)
+                                .header("X-CSRF-Token", "test-csrf")
+                                .header("Content-Type", "application/json")
+                                .PUT(
+                                        HttpRequest.BodyPublishers.ofString(
+                                                "{\"enabled\":false,\"ip_whitelist\":\"1.1.1.1\"}"))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+        assertEquals(0, json.readTree(saved.body()).get("code").intValue());
+        var settings =
+                http.send(
+                        HttpRequest.newBuilder(URI.create(url))
+                                .header("Cookie", cookie)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+        var data = json.readTree(settings.body()).get("data");
+        assertEquals(key.substring(28), data.get("secret_suffix").textValue());
+        assertEquals(connection.appId(), data.get("app_id").textValue());
+        assertEquals("1.1.1.1", data.get("ip_whitelist").textValue());
+        assertFalse(data.get("enabled").asBoolean());
+        assertFalse(settings.body().contains(key));
+        assertFalse(data.has("app_secret"));
+    }
+
+    private JsonNode signed(String path, String jsonBody) throws Exception {
+        byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+        String time = String.valueOf(System.currentTimeMillis() / 1000);
+        var req =
+                HttpRequest.newBuilder(URI.create(origin + "/api/v3/" + path))
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
+                        .header("Content-Type", "application/json")
+                        .header("X-App-Id", connection.appId())
+                        .header("X-Version", "3.0")
+                        .header("X-Timestamp", time)
+                        .header(
+                                "X-Signature",
+                                KayixinProvider.signature(
+                                        connection.appId(),
+                                        connection.secret(),
+                                        "3.0",
+                                        time,
+                                        bytes))
+                        .build();
+        return json.readTree(
+                HttpClient.newHttpClient()
+                        .send(req, HttpResponse.BodyHandlers.ofByteArray())
+                        .body());
+    }
+
+    private JsonNode takeVerified() throws Exception {
+        Received r = received.poll(3, TimeUnit.SECONDS);
+        assertNotNull(r);
+        codec.verify(
+                connection,
+                r.headers().getFirst("X-App-Id"),
+                r.headers().getFirst("X-Version"),
+                r.headers().getFirst("X-Timestamp"),
+                r.headers().getFirst("X-Signature"),
+                r.body(),
+                Clock.systemUTC());
+        return json.readTree(r.body());
+    }
+}

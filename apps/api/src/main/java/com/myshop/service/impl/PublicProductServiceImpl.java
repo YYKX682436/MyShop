@@ -147,6 +147,12 @@ public class PublicProductServiceImpl implements PublicProductService {
         return buildResponses(List.of(product), requestUserId, true).get(0);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublicProductResponse> summaries(List<UUID> ids, UUID userId) {
+        return buildResponses(productRepository.findAllById(ids), userId, false);
+    }
+
     private List<PublicProductResponse> buildResponses(Collection<Product> products,
                                                        UUID requestUserId, boolean detail) {
         if (products.isEmpty()) return List.of();

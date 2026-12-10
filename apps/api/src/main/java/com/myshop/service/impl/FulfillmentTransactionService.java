@@ -78,6 +78,16 @@ public class FulfillmentTransactionService implements FulfillmentService {
         // a later card-pool shortage rolls back this transaction, the paid
         // manual items still remain visibly WAITING_MANUAL.
         manualFulfillmentPreparationService.markWaitingManual(orderId);
+        return allocateAndDeliver(orderId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void fulfillNewMerchantCards(UUID orderId) {
+        allocateAndDeliver(orderId);
+    }
+
+    private Map<String,Object> allocateAndDeliver(UUID orderId) {
 
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND, "订单不存在"));

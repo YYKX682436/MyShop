@@ -1,0 +1,288 @@
+package com.myshop.openapi.kayixin;
+
+import static com.myshop.openapi.MerchantCredentials.bad;
+
+import com.myshop.config.RiskConfigPolicy;
+import com.myshop.entity.ProductCategory;
+import com.myshop.entity.SupplierProductMapping;
+import com.myshop.model.CustomerInputField;
+import com.myshop.model.response.PublicProductResponse;
+import com.myshop.repository.ProductCategoryRepository;
+import com.myshop.repository.SiteConfigRepository;
+import com.myshop.repository.SupplierProductMappingRepository;
+import com.myshop.service.PublicProductService;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URI;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(
+        readOnly = true,
+        isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+public class KayixinCatalog {
+    private final JdbcTemplate jdbc;
+    private final PublicProductService products;
+    private final ProductCategoryRepository categories;
+    private final SiteConfigRepository config;
+    private final SupplierProductMappingRepository mappings;
+
+    @Value("${app.public-site-url:http://localhost:3000}")
+    private URI origin;
+
+    public record Directory(
+            long id, String name, String img, List<Directory> children, List<Object> brands) {}
+
+    public List<Directory> directories() {
+        var rows = categories.findByIsDeletedOrderBySortOrderAscIdAsc(0);
+        Map<UUID, List<Directory>> children = new HashMap<>();
+        for (var row : rows)
+            if (row.getParentId() != null)
+                children.computeIfAbsent(row.getParentId(), ignored -> new ArrayList<>())
+                        .add(directory(row, List.of()));
+        return rows.stream()
+                .filter(c -> c.getParentId() == null)
+                .map(c -> directory(c, children.getOrDefault(c.getId(), List.of())))
+                .toList();
+    }
+
+    private Directory directory(ProductCategory c, List<Directory> children) {
+        return new Directory(c.getCategoryNo(), c.getName(), "", children, List.of());
+    }
+
+    private record Goods(UUID id, long number, int type, int multiple, long dir, Long parent) {}
+
+    private static final String FROM = " FROM open_api_catalog_goods p WHERE true";
+    private static final String SELECT =
+            "SELECT id,product_no,goods_type,multiple,category_no,parent_no";
+
+    private List<Goods> rows(String sql, List<Object> args) {
+        return jdbc.query(
+                SELECT + sql,
+                (r, n) ->
+                        new Goods(
+                                r.getObject(1, UUID.class),
+                                r.getLong(2),
+                                r.getInt(3),
+                                r.getInt(4),
+                                r.getLong(5),
+                                r.getObject(6, Long.class)),
+                args.toArray());
+    }
+
+    public Object list(
+            UUID user,
+            int page,
+            Integer type,
+            Integer sku,
+            String keyword,
+            Long dir,
+            boolean showDir) {
+        StringBuilder sql = new StringBuilder(FROM);
+        List<Object> args = new ArrayList<>();
+        if (type != null) {
+            sql.append(" AND p.goods_type=?");
+            args.add(type);
+        }
+        if (sku != null) {
+            sql.append(" AND p.spec_enabled=?");
+            args.add(sku == 1);
+        }
+        if (keyword != null) {
+            sql.append(" AND (strpos(lower(p.title), lower(?))>0 OR p.product_no::text=?)");
+            args.add(keyword);
+            args.add(keyword);
+        }
+        if (dir != null) {
+            sql.append(" AND (p.category_no=? OR p.parent_no=?)");
+            args.add(dir);
+            args.add(dir);
+        }
+        long count = jdbc.queryForObject("SELECT count(*) " + sql, Long.class, args.toArray());
+        args.add((long) (page - 1) * 50);
+        var selected =
+                rows(sql + " ORDER BY p.sort_weight DESC,p.product_no LIMIT 50 OFFSET ?", args);
+        var summaries =
+                products.summaries(selected.stream().map(Goods::id).toList(), user).stream()
+                        .collect(Collectors.toMap(PublicProductResponse::id, Function.identity()));
+        return Map.of(
+                "allCount",
+                count,
+                "allPage",
+                (count + 49) / 50,
+                "items",
+                selected.stream().map(g -> summary(g, summaries.get(g.id()), showDir)).toList());
+    }
+
+    private Map<String, Object> summary(Goods g, PublicProductResponse p, boolean showDir) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("goodsId", g.number());
+        result.put("name", p.title());
+        result.put("faceValue", 0);
+        result.put("salesPrice", unitPrice(p.price(), g.multiple()));
+        result.put("goodsType", g.type());
+        result.put("multiple", g.multiple());
+        result.put("status", 1);
+        result.put("skuType", p.specEnabled() ? 1 : 0);
+        result.put("isRepeat", 1);
+        result.put("isRefOrder", 0);
+        result.put("isRefMoney", 0);
+        result.put("warrantyDays", 0);
+        result.put("warrantyTime", 0);
+        result.put("warrantyUnit", 0);
+        result.put(
+                "imgUrl",
+                p.coverUrl() == null || p.coverUrl().isBlank()
+                        ? ""
+                        : origin.resolve(p.coverUrl().replace(" ", "%20")).toASCIIString());
+        if (showDir)
+            result.put(
+                    "dirIds", g.parent() == null ? List.of(g.dir()) : List.of(g.parent(), g.dir()));
+        return result;
+    }
+
+    public Object detail(UUID user, long number) {
+        var g =
+                rows(FROM + " AND p.product_no=?", List.of(number)).stream()
+                        .findFirst()
+                        .orElseThrow(() -> bad("商品不存在"));
+        var p = products.getProduct(g.id(), user);
+        var result = summary(g, p, true);
+        int siteMax =
+                RiskConfigPolicy.runtimeInteger(
+                        "max_purchase_per_user",
+                        config.findByConfigKey("max_purchase_per_user")
+                                .map(c -> c.getConfigValue())
+                                .orElse(null));
+        Map<UUID, SupplierProductMapping> supply = new HashMap<>();
+        if ("SUPPLIER".equals(p.stockMode())) {
+            for (var row : mappings.findByProductId(g.id())) supply.put(row.getSpecId(), row);
+        }
+        result.put("minQuantity", Math.max(1, Objects.requireNonNullElse(p.minQuantity(), 1)));
+        result.put("maxQuantity", maxQuantity(p.maxQuantity(), siteMax));
+        result.put("stockCount", stock(p.stockAvailable(), p.unlimited(), supply.get(null)));
+        result.put("goodsDescribe", Objects.toString(p.description(), ""));
+        result.put("goodsDetail", Objects.toString(p.detailMd(), ""));
+        result.put("buyNotice", "");
+        result.put("brands", List.of());
+        result.put("limitBalance", 0);
+        Map<String, CustomerInputField> fields = new LinkedHashMap<>();
+        p.customerInputFields().forEach(f -> fields.put(f.label(), f));
+        if (p.specEnabled()) {
+            var details = new ArrayList<Map<String, Object>>();
+            var names = new ArrayList<Map<String, String>>();
+            int min = Integer.MAX_VALUE, max = 0;
+            long total = 0;
+            Map<String, Integer> uses = new HashMap<>();
+            for (var spec : p.specs()) {
+                long count = stock(spec.stockAvailable(), spec.unlimited(), supply.get(spec.id()));
+                total = Long.MAX_VALUE - total < count ? Long.MAX_VALUE : total + count;
+                min = Math.min(min, Math.max(1, Objects.requireNonNullElse(spec.minQuantity(), 1)));
+                max = Math.max(max, maxQuantity(spec.maxQuantity(), siteMax));
+                names.add(Map.of("name", spec.name()));
+                details.add(
+                        Map.of(
+                                "sku",
+                                spec.id().toString(),
+                                "money",
+                                unitPrice(spec.price(), g.multiple()),
+                                "count",
+                                count,
+                                "status",
+                                count > 0 ? 1 : 0,
+                                "names",
+                                List.of(Map.of("title", "规格", "value", spec.name()))));
+                if (spec.supplierInputFields() != null)
+                    for (var field : spec.supplierInputFields()) {
+                        fields.putIfAbsent(field.label(), field);
+                        uses.merge(field.label(), 1, Integer::sum);
+                    }
+            }
+            // The protocol has one template per product. Variant-only fields become required at
+            // checkout for that SKU.
+            uses.forEach(
+                    (label, variants) -> {
+                        if (variants < p.specs().size())
+                            fields.computeIfPresent(
+                                    label,
+                                    (k, f) ->
+                                            new CustomerInputField(
+                                                    f.id(),
+                                                    f.label(),
+                                                    f.type(),
+                                                    false,
+                                                    f.placeholder(),
+                                                    f.regex(),
+                                                    f.options()));
+                    });
+            result.put("minQuantity", min);
+            result.put("maxQuantity", max);
+            result.put("stockCount", total);
+            result.put(
+                    "goodsSku",
+                    Map.of(
+                            "typeNames",
+                            List.of(Map.of("name", "规格", "skuNames", names)),
+                            "details",
+                            details));
+        }
+        result.put("rechargeTemplates", fields.values().stream().map(this::template).toList());
+        return result;
+    }
+
+    // MyShop prices one buyer unit. Kayixin prices each delivered unit and multiplies on purchase.
+    private BigDecimal unitPrice(BigDecimal buyerPrice, int multiple) {
+        return multiple == 1
+                ? buyerPrice
+                : buyerPrice
+                        .divide(BigDecimal.valueOf(multiple), 8, RoundingMode.CEILING)
+                        .stripTrailingZeros();
+    }
+
+    private int maxQuantity(Integer upstream, int siteMax) {
+        return upstream == null || upstream < 1 ? siteMax : Math.min(siteMax, upstream);
+    }
+
+    private long stock(Long count, boolean unlimited, SupplierProductMapping supply) {
+        if (unlimited) return 999999;
+        if (count == null || count < 1) return 0;
+        // Kayixin clients divide raw upstream stock by the delivery multiple themselves.
+        return supply == null ? count : supply.getStock();
+    }
+
+    private Map<String, Object> template(CustomerInputField f) {
+        int type =
+                switch (Objects.requireNonNullElse(f.type(), CustomerInputField.Type.TEXT)) {
+                    case TEXT -> 0;
+                    case IMAGE -> 1;
+                    case NUMBER -> 13;
+                    case SELECT -> 14;
+                    case MULTILINE -> 15;
+                    case CASCADE -> 16;
+                };
+        return Map.of(
+                "title",
+                f.label(),
+                "type",
+                type,
+                "required",
+                Boolean.FALSE.equals(f.required()) ? 0 : 1,
+                "placeholder",
+                Objects.toString(f.placeholder(), ""),
+                "regex",
+                Objects.toString(f.regex(), ""),
+                "options",
+                Objects.requireNonNullElse(f.options(), List.of()));
+    }
+}

@@ -58,6 +58,9 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
                                              @Param("isEnabled") Boolean isEnabled,
                                              Pageable pageable);
 
+    @Query(value = "SELECT id FROM open_api_catalog_goods WHERE product_no=:number", nativeQuery = true)
+    Optional<UUID> findIdByBusinessNumber(@Param("number") long number);
+
     Optional<Product> findByProductNo(Long productNo);
 
     /** PostgreSQL sequence-backed business number allocation. */

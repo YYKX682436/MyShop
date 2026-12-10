@@ -88,6 +88,12 @@
         </dependency>
 
 
+        <!-- Pin callback DNS answers through the connection manager, keeping TLS hostname verification. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+        </dependency>
+
         <!-- Captcha -->
         <dependency>
             <groupId>cn.hutool</groupId>
