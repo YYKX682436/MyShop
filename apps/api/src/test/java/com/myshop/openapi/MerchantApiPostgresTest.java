@@ -95,6 +95,11 @@ class MerchantApiPostgresTest {
 
     @BeforeEach
     void setup() throws Exception {
+        // All HTTP fixtures share a loopback client, including the concurrent requests.
+        jdbc.update("""
+                INSERT INTO site_configs(config_key,config_value) VALUES ('rate_limit_per_second','1000')
+                ON CONFLICT(config_key) DO UPDATE SET config_value=excluded.config_value
+                """);
         origin = "http://localhost:" + environment.getRequiredProperty("local.server.port");
         user = member();
         connection = enable(user);
@@ -142,8 +147,8 @@ class MerchantApiPostgresTest {
     }
 
     SupplierModels.Connection enable(UUID id) {
-        String key = credentials.rotate(id);
         credentials.update(id, new MerchantCredentials.Update(true, ""));
+        String key = credentials.rotate(id, false);
         return new SupplierModels.Connection(origin, credentials.settings(id).appId(), key);
     }
 
@@ -216,7 +221,7 @@ class MerchantApiPostgresTest {
         assertThrows(SupplierException.class, () -> client.account(connection));
         credentials.update(user, new MerchantCredentials.Update(true, "127.0.0.1\n::1"));
         assertNotNull(client.account(connection));
-        credentials.rotate(user);
+        credentials.rotate(user, true);
         assertThrows(SupplierException.class, () -> client.account(connection));
     }
 
@@ -754,7 +759,7 @@ class MerchantApiPostgresTest {
     }
 
     @Test
-    void adminRoutesRevealSecretOnlyOnRotation() throws Exception {
+    void administratorCanGrantAndRevokeButOnlyTheMerchantCanIssueASecret() throws Exception {
         UUID admin =
                 jdbc.queryForObject(
                         "insert into users(username,email,password_hash,role) values"
@@ -762,59 +767,120 @@ class MerchantApiPostgresTest {
                         UUID.class,
                         "admin-" + UUID.randomUUID(),
                         UUID.randomUUID() + "@example.test");
-        String url = origin + "/api/admin/users/" + user + "/open-api";
+        UUID buyer = member();
+        String adminPath = "/api/admin/users/" + buyer + "/open-api";
+        String ownPath = "/api/user/open-api";
+        String secretPath = ownPath + "/secret";
         var http = HttpClient.newHttpClient();
-        String memberToken = sessions.create(users.findById(user).orElseThrow()).value();
+        String buyerToken = sessions.create(users.findById(buyer).orElseThrow()).value();
+        String adminToken = sessions.create(users.findById(admin).orElseThrow()).value();
+        String generate = "{\"reset\":false}";
+        String reset = "{\"reset\":true}";
+
+        assertEquals(401, browserApi(http, ownPath, null, "GET", null).statusCode());
+        assertEquals(403, browserApi(http, adminPath, buyerToken, "PUT", "{\"enabled\":true}").statusCode());
+        assertFalse(browserData(browserApi(http, ownPath, buyerToken, "GET", null)).path("enabled").asBoolean());
+        assertEquals(403, browserApi(http, secretPath, buyerToken, "POST", generate).statusCode());
+        assertEquals(403, browserApi(http, secretPath, adminToken, "POST", generate).statusCode());
+
+        JsonNode granted = browserData(browserApi(http, adminPath, adminToken, "PUT", "{\"enabled\":true}"));
+        assertTrue(granted.path("enabled").asBoolean());
+        assertFalse(granted.hasNonNull("secret_suffix"));
+        assertFalse(granted.has("app_secret"));
+        assertEquals(404, browserApi(http, adminPath + "/secret", adminToken, "POST", generate).statusCode());
+        String appId = granted.path("app_id").asText();
+        assertThrows(SupplierException.class, () -> client.account(
+                new SupplierModels.Connection(origin, appId, connection.secret())));
+        assertEquals(409, browserApi(http, secretPath, buyerToken, "POST", reset).statusCode());
         assertEquals(
                 403,
                 http.send(
-                                HttpRequest.newBuilder(URI.create(url))
-                                        .header("Cookie", "myshop_access_token=" + memberToken)
-                                        .GET()
-                                        .build(),
-                                HttpResponse.BodyHandlers.discarding())
-                        .statusCode());
-        String cookie =
-                "myshop_access_token="
-                        + sessions.create(users.findById(admin).orElseThrow()).value()
-                        + "; myshop_csrf=test-csrf";
-        var rotated =
-                http.send(
-                        HttpRequest.newBuilder(URI.create(url + "/secret"))
-                                .header("Cookie", cookie)
-                                .header("X-CSRF-Token", "test-csrf")
-                                .POST(HttpRequest.BodyPublishers.noBody())
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        assertTrue(rotated.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
-        String key = json.readTree(rotated.body()).get("data").get("app_secret").textValue();
-        assertTrue(key.matches("[0-9a-f]{32}"));
-        var saved =
-                http.send(
-                        HttpRequest.newBuilder(URI.create(url))
-                                .header("Cookie", cookie)
-                                .header("X-CSRF-Token", "test-csrf")
+                        HttpRequest.newBuilder(URI.create(origin + secretPath))
+                                .header("Cookie", "myshop_access_token=" + buyerToken + "; myshop_csrf=test-csrf")
                                 .header("Content-Type", "application/json")
-                                .PUT(
-                                        HttpRequest.BodyPublishers.ofString(
-                                                "{\"enabled\":false,\"ip_whitelist\":\"1.1.1.1\"}"))
+                                .POST(HttpRequest.BodyPublishers.ofString(generate))
                                 .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        assertEquals(0, json.readTree(saved.body()).get("code").intValue());
-        var settings =
-                http.send(
-                        HttpRequest.newBuilder(URI.create(url))
-                                .header("Cookie", cookie)
-                                .GET()
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        var data = json.readTree(settings.body()).get("data");
-        assertEquals(key.substring(28), data.get("secret_suffix").textValue());
-        assertEquals(connection.appId(), data.get("app_id").textValue());
-        assertEquals("1.1.1.1", data.get("ip_whitelist").textValue());
-        assertFalse(data.get("enabled").asBoolean());
-        assertFalse(settings.body().contains(key));
-        assertFalse(data.has("app_secret"));
+                        HttpResponse.BodyHandlers.discarding()).statusCode());
+
+        // A second click from another tab must never silently reset the newly generated key.
+        var one = http.sendAsync(browserRequest(secretPath, buyerToken, "POST", generate), HttpResponse.BodyHandlers.ofString());
+        var two = http.sendAsync(browserRequest(secretPath, buyerToken, "POST", generate), HttpResponse.BodyHandlers.ofString());
+        var responses = List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS));
+        assertEquals(List.of(200, 409), responses.stream().map(r -> r.statusCode()).sorted().toList());
+        var generated = responses.stream().filter(r -> r.statusCode() == 200).findFirst().orElseThrow();
+        assertTrue(generated.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        String oldKey = browserData(generated).path("app_secret").asText();
+        assertTrue(oldKey.matches("[0-9a-f]{32}"));
+        var oldConnection = new SupplierModels.Connection(origin, appId, oldKey);
+        assertNotNull(client.account(oldConnection));
+        assertEquals(appId, browserData(browserApi(http, ownPath + "?user_id=" + user, buyerToken, "GET", null))
+                .path("app_id").asText());
+        var own = browserApi(http, ownPath, buyerToken, "GET", null);
+        assertTrue(own.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        assertFalse(own.body().contains(oldKey));
+        assertEquals(oldKey.substring(28), browserData(own).path("secret_suffix").asText());
+        assertFalse(browserData(own).has("app_secret"));
+        assertFalse(browserApi(http, adminPath, adminToken, "GET", null).body().contains(oldKey));
+
+        // Configure a whitelist via the existing compatibility field, then mutate only the switch.
+        String whitelist = credentials.update(buyer, new MerchantCredentials.Update(true, "127.0.0.1\n::1"))
+                .ipWhitelist();
+        var rotated = browserApi(http, secretPath, buyerToken, "POST", reset);
+        assertTrue(rotated.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        String key = browserData(rotated).path("app_secret").asText();
+        assertTrue(key.matches("[0-9a-f]{32}"));
+        assertNotEquals(oldKey, key);
+        assertThrows(SupplierException.class, () -> client.account(oldConnection));
+        var newConnection = new SupplierModels.Connection(origin, appId, key);
+        assertNotNull(client.account(newConnection));
+        browserData(browserApi(http, adminPath, adminToken, "PUT", "{\"enabled\":false}"));
+        assertEquals(403, browserApi(http, secretPath, buyerToken, "POST", reset).statusCode());
+        assertFalse(browserData(browserApi(http, ownPath, buyerToken, "GET", null)).path("enabled").asBoolean());
+        assertThrows(SupplierException.class, () -> client.account(newConnection));
+        var enabledAgain = browserData(browserApi(http, adminPath, adminToken, "PUT", "{\"enabled\":true}"));
+        assertEquals(whitelist, enabledAgain.path("ip_whitelist").asText());
+        assertEquals(key.substring(28), enabledAgain.path("secret_suffix").asText());
+        assertNotNull(client.account(newConnection));
+    }
+
+    @Test
+    void subsiteRequestContextCannotIssueOrSeeCredentials() {
+        com.myshop.context.SiteRequestContext.set(new com.myshop.entity.Subsite());
+        try {
+            var settings = credentials.selfSettings(user);
+            assertFalse(settings.enabled());
+            assertNull(settings.appId());
+            assertNull(settings.secretSuffix());
+            var denied = assertThrows(com.myshop.exception.BusinessException.class,
+                    () -> credentials.rotate(user, true));
+            assertEquals(403, denied.getHttpStatus().value());
+        } finally {
+            com.myshop.context.SiteRequestContext.clear();
+        }
+    }
+
+    private HttpRequest browserRequest(String path, String token, String method, String body) {
+        var builder = HttpRequest.newBuilder(URI.create(origin + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            builder.header("Cookie", "myshop_access_token=" + token + "; myshop_csrf=test-csrf")
+                    .header("X-CSRF-Token", "test-csrf");
+        }
+        if (body != null) builder.header("Content-Type", "application/json");
+        return builder.build();
+    }
+
+    private HttpResponse<String> browserApi(HttpClient http, String path, String token, String method, String body)
+            throws Exception {
+        return http.send(browserRequest(path, token, method, body), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode browserData(HttpResponse<String> response) throws Exception {
+        assertEquals(200, response.statusCode());
+        var envelope = json.readTree(response.body());
+        assertEquals(0, envelope.path("code").intValue());
+        return envelope.path("data");
     }
 
     private JsonNode signed(String path, String jsonBody) throws Exception {

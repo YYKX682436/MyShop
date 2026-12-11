@@ -904,9 +904,8 @@ export interface UserNumberConfig {
 }
 
 export interface MerchantApiSettings {
-  app_id: string
   enabled: boolean
-  ip_whitelist: string
+  app_id?: string | null
   secret_suffix?: string | null
 }
 

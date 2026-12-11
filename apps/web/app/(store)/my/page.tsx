@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { AccountAvatar } from "@/components/store/account-avatar"
+import { SupplyApiSettings } from "@/components/store/supply-api-settings"
 import { Badge } from "@/components/ui/badge"
 import { useAuth, useLocale } from "@/lib/context"
 import { isAdminRole } from "@/lib/hooks"
@@ -278,6 +279,8 @@ export default function MyPage() {
           <AccountLink href="/my/levels" icon={Crown} label={t("my.levelUpgrade")} />
         </section>
       )}
+
+      {user.role === "USER" && <SupplyApiSettings key={user?.id} />}
 
       <section className="settings-group overflow-hidden rounded-card" aria-label={t("my.title")}>
         <AccountLink href="/my/subsite" icon={Store} label="我的分站" />

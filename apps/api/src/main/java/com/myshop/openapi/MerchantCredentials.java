@@ -6,6 +6,7 @@ import com.myshop.exception.BusinessException;
 import com.myshop.supplier.SupplierSecretCipher;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,16 +47,30 @@ public class MerchantCredentials {
     public record Settings(
             String appId, boolean enabled, String ipWhitelist, String secretSuffix) {}
 
-    public record Update(boolean enabled, String ipWhitelist) {}
+    public record SelfSettings(boolean enabled, String appId, String secretSuffix) {}
+
+    public record Update(Boolean enabled, String ipWhitelist) {}
 
     private static final String ELIGIBLE =
             "u.role='USER' AND u.is_deleted=0 AND u.subsite_id IS NULL";
+    private static final SelfSettings DISABLED = new SelfSettings(false, null, null);
 
     public Settings settings(UUID id) {
+        return findSettings(id).orElseThrow(() -> bad("仅支持主站普通用户"));
+    }
+
+    public SelfSettings selfSettings(UUID id) {
+        if (SiteRequestContext.getSite() != null) return DISABLED;
+        return findSettings(id).filter(Settings::enabled)
+                .map(s -> new SelfSettings(true, s.appId(), s.secretSuffix()))
+                .orElse(DISABLED);
+    }
+
+    private Optional<Settings> findSettings(UUID id) {
         return jdbc
                 .query(
                         """
-                        SELECT u.user_no, c.enabled, c.ip_whitelist, c.secret_suffix FROM users u
+                        SELECT coalesce(c.app_id,u.user_no::text), c.enabled, c.ip_whitelist, c.secret_suffix FROM users u
                         LEFT JOIN open_api_credentials c ON c.user_id=u.id WHERE u.id=? AND
                         """
                                 + ELIGIBLE,
@@ -67,13 +82,24 @@ public class MerchantCredentials {
                                         r.getString(4)),
                         id)
                 .stream()
-                .findFirst()
-                .orElseThrow(() -> bad("仅支持主站普通用户"));
+                .findFirst();
     }
 
     @Transactional
-    public String rotate(UUID id) {
-        Settings s = settings(id);
+    public String rotate(UUID id, boolean reset) {
+        if (SiteRequestContext.getSite() != null) throw notEnabled();
+        // The same row serializes the administrator's switch and the user's secret changes.
+        boolean hasSecret = jdbc.query(
+                        """
+                        SELECT c.encrypted_secret IS NOT NULL
+                        FROM open_api_credentials c JOIN users u ON u.id=c.user_id
+                        WHERE c.user_id=? AND c.enabled AND
+                        """ + ELIGIBLE + " FOR UPDATE OF c",
+                        (row, n) -> row.getBoolean(1), id)
+                .stream().findFirst().orElseThrow(MerchantCredentials::notEnabled);
+        if (reset != hasSecret) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "密钥状态已变化，请刷新后重试", HttpStatus.CONFLICT);
+        }
         byte[] entropy = new byte[16];
         random.nextBytes(entropy);
         String secret = HexFormat.of().formatHex(entropy);
@@ -84,33 +110,36 @@ public class MerchantCredentials {
             throw bad("请配置 OPEN_API_MASTER_KEY 或 SUPPLIER_MASTER_KEY（32 字节 Base64）");
         }
         jdbc.update(
-                """
-                INSERT INTO open_api_credentials(user_id,app_id,encrypted_secret,secret_suffix) VALUES (?,?,?,?)
-                ON CONFLICT(user_id) DO UPDATE SET encrypted_secret=excluded.encrypted_secret, secret_suffix=excluded.secret_suffix
-                """,
-                id,
-                s.appId(),
+                "UPDATE open_api_credentials SET encrypted_secret=?,secret_suffix=? WHERE user_id=?",
                 encrypted,
-                secret.substring(28));
+                secret.substring(28),
+                id);
         return secret;
     }
 
     @Transactional
     public Settings update(UUID id, Update update) {
-        settings(id);
-        String whitelist = Objects.toString(update.ipWhitelist(), "").trim();
+        Settings current = settings(id);
+        if (update.enabled() == null) throw bad("请指定启用状态");
+        String whitelist = update.ipWhitelist() == null ? null : normalizeWhitelist(update.ipWhitelist());
+        jdbc.update(
+                """
+                INSERT INTO open_api_credentials AS c(user_id,app_id,enabled,ip_whitelist)
+                VALUES (?,?,?,coalesce(?,''))
+                ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,ip_whitelist=coalesce(?,c.ip_whitelist)
+                """,
+                id, current.appId(), update.enabled(), whitelist, whitelist);
+        return settings(id);
+    }
+
+    private static String normalizeWhitelist(String value) {
+        String whitelist = value.trim();
         if (whitelist.length() > 4096) throw bad("IP 白名单过长");
         var ips = new LinkedHashSet<String>();
         if (!whitelist.isEmpty())
             for (String ip : whitelist.split("[,，\\s]+")) ips.add(literal(ip));
         if (!whitelist.isEmpty() && ips.isEmpty()) throw bad("IP 白名单格式无效");
-        if (jdbc.update(
-                        "UPDATE open_api_credentials SET enabled=?,ip_whitelist=? WHERE user_id=?",
-                        update.enabled(),
-                        String.join("\n", ips),
-                        id)
-                != 1) throw bad("请先生成 appSecret");
-        return settings(id);
+        return String.join("\n", ips);
     }
 
     private static String literal(String ip) {
@@ -127,7 +156,7 @@ public class MerchantCredentials {
                         """
                         SELECT u.id,u.username,u.balance,c.app_id,c.encrypted_secret,c.ip_whitelist
                         FROM open_api_credentials c JOIN users u ON u.id=c.user_id
-                        WHERE c.enabled AND c.app_id=? AND
+                        WHERE c.enabled AND c.encrypted_secret IS NOT NULL AND c.app_id=? AND
                         """
                                 + ELIGIBLE,
                         (r, n) ->
@@ -175,5 +204,9 @@ public class MerchantCredentials {
 
     public static BusinessException bad(String message) {
         return new BusinessException(ErrorCode.BAD_REQUEST, message);
+    }
+
+    private static BusinessException notEnabled() {
+        return new BusinessException(ErrorCode.FORBIDDEN, "开放供货接口未开通", HttpStatus.FORBIDDEN);
     }
 }
