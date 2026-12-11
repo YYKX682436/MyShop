@@ -551,6 +551,12 @@ export const authApi = {
 export const userApi = {
   getProfile: (signal?: AbortSignal) =>
     request<UserProfile>("/user/profile", { signal }),
+  getOpenApi: (signal?: AbortSignal) =>
+    request<MerchantApiSettings>("/user/open-api", { signal, cache: "no-store" }),
+  rotateOpenApi: (reset: boolean) =>
+    request<{ app_secret: string }>("/user/open-api/secret", {
+      method: "POST", body: JSON.stringify({ reset }), cache: "no-store",
+    }),
   updatePassword: (data: { old_password: string; new_password: string }) =>
     request<null>("/user/password", { method: "PUT", body: JSON.stringify(data) }),
   uploadAvatar: (file: File) => {
@@ -1045,12 +1051,12 @@ export interface AdminPricingPreviewPayload {
 // ============================================================
 
 export const adminUserApi = {
-  getOpenApi: (id: string) => request<MerchantApiSettings>(`/admin/users/${id}/open-api`),
-  saveOpenApi: (id: string, enabled: boolean, whitelist: string) =>
+  getOpenApi: (id: string, signal?: AbortSignal) =>
+    request<MerchantApiSettings>(`/admin/users/${id}/open-api`, { signal, cache: "no-store" }),
+  saveOpenApi: (id: string, enabled: boolean) =>
     request<MerchantApiSettings>(`/admin/users/${id}/open-api`, {
-      method: "PUT", body: JSON.stringify({ enabled, ip_whitelist: whitelist }),
+      method: "PUT", body: JSON.stringify({ enabled }),
     }),
-  rotateOpenApi: (id: string) => request<{ app_secret: string }>(`/admin/users/${id}/open-api/secret`, { method: "POST" }),
   getList: (params: { page?: number; page_size?: number; keyword?: string; is_deleted?: 0 | 1; user_level_id?: string }) => {
     const qs = buildQuery(params)
     return request<PaginatedData<AdminUserItem>>(`/admin/users?${qs}`)

@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "migration_count": 78,
-  "latest_migration_version": "78",
+  "migration_count": 79,
+  "latest_migration_version": "79",
   "tables": {
     "product_categories": ["id", "category_no"],
-    "open_api_credentials": ["user_id", "app_id", "encrypted_secret", "enabled", "ip_whitelist"],
+    "open_api_credentials": ["user_id", "app_id", "encrypted_secret", "secret_suffix", "enabled", "ip_whitelist"],
     "open_api_orders": ["user_id", "outer_number", "order_id", "order_no", "fingerprint", "notify_url"],
     "open_api_local_cards": ["id", "order_id", "card_key_id", "content_parts"],
     "open_api_complaints": ["req_id", "order_id", "after_sale_request_id", "notify_url"],
