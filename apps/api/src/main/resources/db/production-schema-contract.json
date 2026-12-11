@@ -17,7 +17,6 @@
     "auth_sessions": ["token_hash", "user_id", "user_role", "auth_version", "created_at", "last_seen_at", "renewed_at", "expires_at", "revoked_at", "revoked_reason"],
     "products": ["id", "title", "retail_price", "card_content_column_count", "agent_notice_text", "agent_notice_show_in_detail", "agent_notice_version"],
     "product_specs": ["id", "open_api_goods_no"],
-    "open_api_catalog_variants": ["product_no", "parent_product_no", "spec_id"],
     "orders": ["id", "order_no", "status", "created_at", "subsite_id", "subsite_owner_id_snapshot", "subsite_profit", "subsite_profit_settled_at", "subsite_profit_reversed_at", "subsite_profit_state", "subsite_profit_canceled_at"],
     "order_no_registry": ["order_no"],
     "order_items": ["id", "order_id", "product_id", "subsite_supply_price_snapshot"],
