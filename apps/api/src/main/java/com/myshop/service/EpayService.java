@@ -28,5 +28,6 @@ public interface EpayService {
 
     record EpayCreateResult(String providerTradeNo, PaymentNextAction nextAction) { }
 
-    record OrderQueryResult(PaymentStatus status, BigDecimal amount, String providerTradeNo) { }
+    record OrderQueryResult(PaymentStatus status, BigDecimal amount, String providerTradeNo,
+                            String merchantTradeNo) { }
 }

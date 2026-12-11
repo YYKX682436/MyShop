@@ -73,7 +73,7 @@ class EpayPaymentProviderTest {
         EpayService epayService = mock(EpayService.class);
         when(epayService.verifySign(eq("secret"), any(), eq("valid-signature"))).thenReturn(true);
         when(epayService.queryOrder(any(), eq("merchant-1"))).thenReturn(
-                new EpayService.OrderQueryResult(PaymentStatus.PAID, new BigDecimal("10.00"), "trade-1"));
+                new EpayService.OrderQueryResult(PaymentStatus.PAID, new BigDecimal("10.01"), "trade-1", "merchant-1"));
         EpayPaymentProvider provider = provider(epayService);
 
         PaymentProvider.WebhookRequest callback = new PaymentProvider.WebhookRequest(
@@ -86,12 +86,14 @@ class EpayPaymentProviderTest {
         PaymentProvider.CallbackResult callbackResult = provider.verifyAndParseCallback(callback, validConfig());
         assertEquals("merchant-1", callbackResult.merchantTradeNo());
         assertEquals(PaymentStatus.PAID, callbackResult.status());
+        assertEquals(new BigDecimal("10.00"), callbackResult.amount());
 
         PaymentProvider.PaymentQueryResult query = provider.query(
                 new PaymentProvider.PaymentQueryRequest("merchant-1", validConfig()));
         assertEquals(PaymentStatus.PAID, query.status());
-        assertEquals(new BigDecimal("10.00"), query.amount());
+        assertEquals(new BigDecimal("10.01"), query.amount());
         assertEquals("trade-1", query.providerTradeNo());
+        assertEquals("merchant-1", query.merchantTradeNo());
         verify(epayService).queryOrder(
                 new EpayService.ChannelConfig("https://pay.example", "pid", "secret"), "merchant-1");
     }

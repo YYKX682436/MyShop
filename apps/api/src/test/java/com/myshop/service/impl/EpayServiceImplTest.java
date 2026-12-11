@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -151,7 +152,9 @@ class EpayServiceImplTest {
         RestTemplate restTemplate = mock(RestTemplate.class);
         String queryUrl = "https://pay.example.com/api.php?act=order&pid=pid&key=secret&out_trade_no=merchant-1";
         when(restTemplate.getForEntity(eq(queryUrl), eq(String.class)))
-                .thenReturn(ResponseEntity.ok("{\"status\":\"TRADE_SUCCESS\",\"money\":\"10.00\",\"trade_no\":\"trade-1\"}"));
+                .thenReturn(ResponseEntity.ok("""
+                        {"status":1,"money":"10.01","trade_no":"trade-1","out_trade_no":"merchant-1"}
+                        """));
 
         for (String endpoint : List.of(
                 "https://pay.example.com/",
@@ -162,10 +165,22 @@ class EpayServiceImplTest {
                     config(endpoint), "merchant-1");
 
             assertEquals(PaymentStatus.PAID, result.status(), endpoint);
-            assertEquals(new BigDecimal("10.00"), result.amount(), endpoint);
+            assertEquals(new BigDecimal("10.01"), result.amount(), endpoint);
             assertEquals("trade-1", result.providerTradeNo(), endpoint);
+            assertEquals("merchant-1", result.merchantTradeNo(), endpoint);
         }
         verify(restTemplate, times(4)).getForEntity(eq(queryUrl), eq(String.class));
+    }
+
+    @Test
+    void queryRejectsAnExplicitlyDifferentMerchantTrade() {
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        when(restTemplate.getForEntity(anyString(), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("""
+                        {"status":1,"money":"10.00","trade_no":"trade-1","out_trade_no":"merchant-2"}
+                        """));
+
+        assertNull(service(restTemplate).queryOrder(config("https://pay.example.com"), "merchant-1"));
     }
 
     private EpayServiceImpl service(RestTemplate restTemplate) {

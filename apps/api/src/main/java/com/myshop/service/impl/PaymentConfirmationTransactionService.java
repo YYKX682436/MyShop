@@ -264,6 +264,7 @@ public class PaymentConfirmationTransactionService {
         payload.put("provider_trade_no", callback.providerTradeNo());
         payload.put("status", callback.status());
         payload.put("amount", callback.amount());
+        if (callback.receivedAmount() != null) payload.put("received_amount", callback.receivedAmount());
         try {
             return objectMapper.writeValueAsString(payload);
         } catch (Exception ignored) {

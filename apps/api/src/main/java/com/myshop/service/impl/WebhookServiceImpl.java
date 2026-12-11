@@ -110,9 +110,13 @@ public class WebhookServiceImpl implements WebhookService {
                     ? provider.successAcknowledgement() : provider.failureAcknowledgement();
         }
 
-        if (provider.supportsServerSideQuery() && !queryMatches(provider, attempt, callback, config)) {
-            confirmationService.recordUnverifiedReceipt(attempt.getId(), callback);
-            return provider.failureAcknowledgement();
+        if (provider.supportsServerSideQuery()) {
+            PaymentProvider.CallbackResult verified = verifyWithQuery(provider, attempt, callback, config);
+            if (verified == null) {
+                confirmationService.recordUnverifiedReceipt(attempt.getId(), callback);
+                return provider.failureAcknowledgement();
+            }
+            callback = verified;
         }
 
         String result = confirmationService.confirmPaid(attempt.getId(), callback);
@@ -121,23 +125,32 @@ public class WebhookServiceImpl implements WebhookService {
                 : provider.failureAcknowledgement();
     }
 
-    private boolean queryMatches(PaymentProvider provider, PaymentAttempt attempt,
-                                 PaymentProvider.CallbackResult callback,
-                                 Map<String, String> config) {
+    private PaymentProvider.CallbackResult verifyWithQuery(PaymentProvider provider, PaymentAttempt attempt,
+                                                           PaymentProvider.CallbackResult callback,
+                                                           Map<String, String> config) {
         PaymentProvider.PaymentQueryResult query;
         try {
             query = provider.query(new PaymentProvider.PaymentQueryRequest(
                     attempt.getMerchantTradeNo(), config));
         } catch (PaymentQueryUnavailableException exception) {
-            return provider.allowSignedCallbackWhenQueryUnavailable();
+            return provider.allowSignedCallbackWhenQueryUnavailable() ? callback : null;
         } catch (RuntimeException exception) {
-            return false;
+            return null;
         }
-        if (query == null || query.status() != PaymentStatus.PAID
-                || !sameAmount(query.amount(), attempt.getAmount())) {
-            return false;
-        }
-        return sameTrade(query.providerTradeNo(), callback.providerTradeNo(), attempt.getProviderTradeNo());
+        if (query == null || query.status() != PaymentStatus.PAID || query.amount() == null
+                || !sameTrade(query.providerTradeNo(), callback.providerTradeNo(), attempt.getProviderTradeNo())) return null;
+        int amountComparison = query.amount().compareTo(callback.amount());
+        if (amountComparison == 0) return callback;
+
+        // The signed amount already matches the local order. An adjusted amount needs both
+        // transaction identifiers echoed by the paid query and a whole-cent collection amount.
+        String callbackTrade = clean(callback.providerTradeNo());
+        if (amountComparison < 0 || !provider.acceptsHigherQueryAmount()
+                || callbackTrade == null || !callbackTrade.equals(clean(query.providerTradeNo()))
+                || !callback.merchantTradeNo().equals(clean(query.merchantTradeNo()))
+                || query.amount().stripTrailingZeros().scale() > 2) return null;
+        return new PaymentProvider.CallbackResult(callback.eventId(), callback.merchantTradeNo(),
+                callback.providerTradeNo(), callback.status(), callback.amount(), query.amount());
     }
 
     private boolean validCallback(PaymentAttempt attempt, PaymentProvider.CallbackResult callback,

@@ -168,7 +168,10 @@ public class EpayServiceImpl implements EpayService {
                 return null;
             }
             if (body.containsKey("code") && !isSuccessCode(body.get("code"))) return null;
-            return new OrderQueryResult(mapStatus(value(body.get("status"))), amount(body.get("money")), value(body.get("trade_no")));
+            String returnedTradeNo = value(body.get("out_trade_no"));
+            if (returnedTradeNo != null && !merchantTradeNo.equals(returnedTradeNo)) return null;
+            return new OrderQueryResult(mapStatus(value(body.get("status"))), amount(body.get("money")),
+                    value(body.get("trade_no")), returnedTradeNo);
         } catch (PaymentQueryUnavailableException e) {
             throw e;
         } catch (Exception e) {

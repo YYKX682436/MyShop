@@ -17,6 +17,8 @@ import com.myshop.service.OrderPaymentCompletionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -162,6 +164,41 @@ class WebhookServiceImplTest {
         assertFalse(event.getPayload().contains("secret"));
         assertFalse(event.getPayload().contains("provider_config_snapshot"));
         verify(orderPaymentCompletionService).completeFirstPayment(order);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "PAID,9.99,trade-2,merchant-2,true",
+            "PAID,10.01,trade-other,merchant-2,true",
+            "PAID,10.01,,merchant-2,true",
+            "PAID,10.01,trade-2,merchant-other,true",
+            "PAID,10.01,trade-2,,true",
+            "PAID,10.01,trade-2,merchant-2,false",
+            "PAID,10.001,trade-2,merchant-2,true",
+            "PENDING,10.01,trade-2,merchant-2,true"
+    })
+    void leavesUnverifiedWhenQueryDoesNotProveTheAdjustedPayment(
+            PaymentStatus status, String amount, String providerTrade, String merchantTrade, boolean supportsAdjustment) {
+        PaymentAttempt attempt = pendingAttempt("merchant-2", null);
+        stubAttempt(attempt);
+        when(provider.extractMerchantTradeNo(any())).thenReturn("merchant-2");
+        when(provider.verifyAndParseCallback(any(), anyMap()))
+                .thenReturn(callback("event-2", "merchant-2", "trade-2", "10.00"));
+        when(provider.supportsServerSideQuery()).thenReturn(true);
+        lenient().when(provider.acceptsHigherQueryAmount()).thenReturn(supportsAdjustment);
+        when(provider.query(any())).thenReturn(new PaymentProvider.PaymentQueryResult(
+                status, new BigDecimal(amount), providerTrade, merchantTrade));
+        when(paymentAttemptRepository.findOrderId(attempt.getId())).thenReturn(Optional.of(attempt.getOrderId()));
+        when(orderRepository.findByIdForUpdate(attempt.getOrderId())).thenReturn(Optional.of(pendingOrder(attempt.getOrderId())));
+        when(paymentAttemptRepository.findByIdForUpdate(attempt.getId())).thenReturn(Optional.of(attempt));
+
+        assertEquals("FAIL", service.handleWebhook("epay", request("merchant-2", "trade-2")).body());
+        assertEquals(PaymentStatus.PENDING, attempt.getStatus());
+        verify(orderPaymentCompletionService, never()).completeFirstPayment(any());
+        ArgumentCaptor<WebhookEvent> event = ArgumentCaptor.forClass(WebhookEvent.class);
+        verify(webhookEventRepository).save(event.capture());
+        assertEquals(PaymentConfirmationTransactionService.UNVERIFIED_RECEIPT, event.getValue().getProcessResult());
+        assertFalse(event.getValue().getPayload().contains("received_amount"));
     }
 
     @Test
