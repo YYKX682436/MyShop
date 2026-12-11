@@ -769,19 +769,21 @@ class MerchantApiPostgresTest {
                         UUID.randomUUID() + "@example.test");
         UUID buyer = member();
         String adminPath = "/api/admin/users/" + buyer + "/open-api";
-        String ownPath = "/api/user/open-api";
-        String secretPath = ownPath + "/secret";
+        String ownPath = "/api/user/open-api?expected_user_id=" + buyer;
+        String secretPath = "/api/user/open-api/secret";
         var http = HttpClient.newHttpClient();
         String buyerToken = sessions.create(users.findById(buyer).orElseThrow()).value();
         String adminToken = sessions.create(users.findById(admin).orElseThrow()).value();
-        String generate = "{\"reset\":false}";
-        String reset = "{\"reset\":true}";
+        String otherToken = sessions.create(users.findById(user).orElseThrow()).value();
+        String generate = json.writeValueAsString(Map.of("reset", false, "expected_user_id", buyer));
+        String reset = json.writeValueAsString(Map.of("reset", true, "expected_user_id", buyer));
 
         assertEquals(401, browserApi(http, ownPath, null, "GET", null).statusCode());
         assertEquals(403, browserApi(http, adminPath, buyerToken, "PUT", "{\"enabled\":true}").statusCode());
         assertFalse(browserData(browserApi(http, ownPath, buyerToken, "GET", null)).path("enabled").asBoolean());
         assertEquals(403, browserApi(http, secretPath, buyerToken, "POST", generate).statusCode());
-        assertEquals(403, browserApi(http, secretPath, adminToken, "POST", generate).statusCode());
+        String adminGenerate = json.writeValueAsString(Map.of("reset", false, "expected_user_id", admin));
+        assertEquals(403, browserApi(http, secretPath, adminToken, "POST", adminGenerate).statusCode());
 
         JsonNode granted = browserData(browserApi(http, adminPath, adminToken, "PUT", "{\"enabled\":true}"));
         assertTrue(granted.path("enabled").asBoolean());
@@ -791,6 +793,12 @@ class MerchantApiPostgresTest {
         String appId = granted.path("app_id").asText();
         assertThrows(SupplierException.class, () -> client.account(
                 new SupplierModels.Connection(origin, appId, connection.secret())));
+        assertEquals(400, browserApi(http, "/api/user/open-api", buyerToken, "GET", null).statusCode());
+        assertEquals(400, browserApi(http, secretPath, buyerToken, "POST", "{\"reset\":false}").statusCode());
+        assertEquals(409, browserApi(http, ownPath, otherToken, "GET", null).statusCode());
+        String wrongViewer = json.writeValueAsString(Map.of("reset", false, "expected_user_id", user));
+        assertEquals(409, browserApi(http, secretPath, buyerToken, "POST", wrongViewer).statusCode());
+        assertFalse(browserData(browserApi(http, ownPath, buyerToken, "GET", null)).hasNonNull("secret_suffix"));
         assertEquals(409, browserApi(http, secretPath, buyerToken, "POST", reset).statusCode());
         assertEquals(
                 403,
@@ -813,7 +821,7 @@ class MerchantApiPostgresTest {
         assertTrue(oldKey.matches("[0-9a-f]{32}"));
         var oldConnection = new SupplierModels.Connection(origin, appId, oldKey);
         assertNotNull(client.account(oldConnection));
-        assertEquals(appId, browserData(browserApi(http, ownPath + "?user_id=" + user, buyerToken, "GET", null))
+        assertEquals(appId, browserData(browserApi(http, ownPath + "&user_id=" + user, buyerToken, "GET", null))
                 .path("app_id").asText());
         var own = browserApi(http, ownPath, buyerToken, "GET", null);
         assertTrue(own.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
