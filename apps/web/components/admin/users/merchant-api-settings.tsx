@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
+import { Download } from "lucide-react"
 import { ConfirmAlert, FormSection } from "@/components/admin/shared"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -60,6 +61,14 @@ export function MerchantApiSettingsCard({ userId }: { userId: string }) {
   }
 
   return <FormSection title={t("admin.merchantApi")} className="lg:col-span-2">
+    <div className="mb-3 flex justify-end">
+      <Button asChild size="sm" variant="outline">
+        <a href="/docs/myshop-supply-api.md" download>
+          <Download aria-hidden="true" />
+          {t("admin.downloadMerchantApiGuide")}
+        </a>
+      </Button>
+    </div>
     {settings && <form aria-label={t("admin.merchantApi")} onSubmit={e => { e.preventDefault(); void save() }} className="grid gap-4 sm:grid-cols-2">
       <div className="space-y-2">
         <p className="text-sm">appId <code>{settings.app_id}</code></p>
