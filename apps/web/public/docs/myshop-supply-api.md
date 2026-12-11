@@ -80,6 +80,8 @@ print(result["data"]["balance"])
 
 ## 商品与下单
 
+如果采购系统关联货源时只支持填写商品编号，先在 MyShop **个人中心 → 开放供货接口**打开「按规格拆分供货」，再在采购系统重新拉取商品。多规格商品的可见规格会分别出现在列表中，每款都有自己的 `goodsId`。查询详情和下单时使用该编号，`sku` 可以省略。商品和规格仍在原商品里维护，库存跟随对应规格。
+
 - `goodsType=1` 为卡券，`3` 为直充。单规格商品的价格和库存见 `salesPrice`、`stockCount`。多规格商品使用 `goodsSku.details`，读取 `sku`、`money`、`count`、`status`，下单时传选中的 `sku` 字符串。
 - `multiple` 表示每个购买单位对应的发货单位数。展示单价按发货单位计，`count` 按购买单位传，库存亦按发货单位返回。结算以订单的 `money` 为准。
 - 商品有 `rechargeTemplates` 时，按模板将 `title` 填进 `attach[].name`，把用户输入作为字符串填进 `attach[].value`。

@@ -150,7 +150,12 @@ public class OrderServiceImpl implements OrderService {
     public UUID createMerchantBalanceOrder(com.myshop.openapi.MerchantOrders.Purchase purchase, UUID userId, String clientIp) {
         if (userId == null || SiteRequestContext.getSite() != null)
             throw new BusinessException(ErrorCode.FORBIDDEN, "仅支持主站普通用户");
-        UUID productId = productRepository.findIdByBusinessNumber(purchase.productNo())
+        var catalogProduct = productRepository.findIdByBusinessNumber(purchase.productNo());
+        if (catalogProduct.isEmpty() && purchase.specId() != null) {
+            // Mixed upstream goods cannot share a single type and multiple, but one spec can.
+            catalogProduct = productRepository.findIdBySpecBusinessNumber(purchase.productNo(), purchase.specId());
+        }
+        UUID productId = catalogProduct
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND, "商品不存在"));
         Map<String,Object> req = new LinkedHashMap<>();
         req.put("payment_method", "BALANCE");

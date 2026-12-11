@@ -15,6 +15,8 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.security.SecureRandom;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.util.*;
 
@@ -35,7 +37,7 @@ public class MerchantCredentials {
         this.cipher = new SupplierSecretCipher(key.isBlank() ? fallback : key);
     }
 
-    public record Merchant(UUID id, String username, BigDecimal balance) {}
+    public record Merchant(UUID id, String username, BigDecimal balance, boolean splitSpecs) {}
 
     public record Key(Merchant merchant, String appId, String secret, String whitelist) {
         @Override
@@ -47,13 +49,13 @@ public class MerchantCredentials {
     public record Settings(
             String appId, boolean enabled, String ipWhitelist, String secretSuffix) {}
 
-    public record SelfSettings(boolean enabled, String appId, String secretSuffix) {}
+    public record SelfSettings(boolean enabled, String appId, String secretSuffix, boolean splitSpecs) {}
 
     public record Update(Boolean enabled, String ipWhitelist) {}
 
     private static final String ELIGIBLE =
             "u.role='USER' AND u.is_deleted=0 AND u.subsite_id IS NULL";
-    private static final SelfSettings DISABLED = new SelfSettings(false, null, null);
+    private static final SelfSettings DISABLED = new SelfSettings(false, null, null, false);
 
     public Settings settings(UUID id) {
         return findSettings(id).orElseThrow(() -> bad("仅支持主站普通用户"));
@@ -61,9 +63,30 @@ public class MerchantCredentials {
 
     public SelfSettings selfSettings(UUID id) {
         if (SiteRequestContext.getSite() != null) return DISABLED;
-        return findSettings(id).filter(Settings::enabled)
-                .map(s -> new SelfSettings(true, s.appId(), s.secretSuffix()))
-                .orElse(DISABLED);
+        return jdbc.query(
+                        """
+                        SELECT c.app_id,c.secret_suffix,c.split_specs
+                        FROM open_api_credentials c JOIN users u ON u.id=c.user_id
+                        WHERE c.user_id=? AND c.enabled AND
+                        """ + ELIGIBLE,
+                        MerchantCredentials::readSelfSettings, id)
+                .stream().findFirst().orElse(DISABLED);
+    }
+
+    @Transactional
+    public SelfSettings updateCatalog(UUID id, boolean splitSpecs) {
+        if (SiteRequestContext.getSite() != null) throw notEnabled();
+        return jdbc.query(
+                        """
+                        UPDATE open_api_credentials c SET split_specs=?
+                        FROM users u WHERE c.user_id=? AND c.user_id=u.id AND c.enabled AND
+                        """ + ELIGIBLE + " RETURNING c.app_id,c.secret_suffix,c.split_specs",
+                        MerchantCredentials::readSelfSettings, splitSpecs, id)
+                .stream().findFirst().orElseThrow(MerchantCredentials::notEnabled);
+    }
+
+    private static SelfSettings readSelfSettings(ResultSet row, int number) throws SQLException {
+        return new SelfSettings(true, row.getString("app_id"), row.getString("secret_suffix"), row.getBoolean("split_specs"));
     }
 
     private Optional<Settings> findSettings(UUID id) {
@@ -154,7 +177,7 @@ public class MerchantCredentials {
         return jdbc
                 .query(
                         """
-                        SELECT u.id,u.username,u.balance,c.app_id,c.encrypted_secret,c.ip_whitelist
+                        SELECT u.id,u.username,u.balance,c.app_id,c.encrypted_secret,c.ip_whitelist,c.split_specs
                         FROM open_api_credentials c JOIN users u ON u.id=c.user_id
                         WHERE c.enabled AND c.encrypted_secret IS NOT NULL AND c.app_id=? AND
                         """
@@ -164,7 +187,8 @@ public class MerchantCredentials {
                                         new Merchant(
                                                 r.getObject(1, UUID.class),
                                                 r.getString(2),
-                                                r.getBigDecimal(3)),
+                                                r.getBigDecimal(3),
+                                                r.getBoolean(7)),
                                         r.getString(4),
                                         cipher.decrypt(r.getString(5)),
                                         r.getString(6)),

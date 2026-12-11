@@ -88,6 +88,7 @@ public class KayixinOpenController {
                 if (page < 1) throw bad("页码无效");
                 yield catalog.list(
                         user,
+                        merchant.splitSpecs(),
                         page,
                         option(b, "goodsType", 1, 3),
                         option(b, "skuType", 0, 1),
@@ -97,7 +98,7 @@ public class KayixinOpenController {
             }
             case "goods/getDetail" -> catalog.detail(user, number(b, "goodsId", true));
             case "order/create" -> {
-                var purchase = purchase(b);
+                var purchase = catalog.normalizePurchase(purchase(b));
                 var detail = orders.detail(user, orders.create(user, purchase, ip));
                 yield Map.of("orderNumber", detail.orderNumber(), "cards", cards(detail));
             }
