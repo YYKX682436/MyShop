@@ -907,6 +907,7 @@ export interface MerchantApiSettings {
   enabled: boolean
   app_id?: string | null
   secret_suffix?: string | null
+  split_specs?: boolean
 }
 
 export interface AdminUserDetail extends Omit<AdminUserItem, "order_count" | "total_spent"> {

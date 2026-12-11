@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Download, KeyRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { copyText } from "@/lib/clipboard"
 import { useLocale } from "@/lib/context"
 import { ApiError, getApiErrorMessage, userApi } from "@/services/api"
@@ -59,6 +60,22 @@ export function SupplyApiSettings({ userId }: { userId: string }) {
     }
   }
 
+  async function changeCatalog(splitSpecs: boolean) {
+    if (busy) return
+    setBusy(true)
+    setError("")
+    try {
+      setSettings(await userApi.updateOpenApiCatalog(userId, splitSpecs))
+    } catch (err) {
+      setError(getApiErrorMessage(err, t))
+      if (err instanceof ApiError && [403, 409].includes(err.status)) {
+        await userApi.getOpenApi(userId).then(setSettings).catch(() => setSettings(null))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function start() {
     setError("")
     if (hasSecret) setPanel({ kind: "confirm" })
@@ -102,6 +119,19 @@ export function SupplyApiSettings({ userId }: { userId: string }) {
           <Button type="button" size="sm" variant={hasSecret ? "outline" : "default"} disabled={busy} onClick={start}>
             {t(hasSecret ? "supplyApi.resetSecret" : "supplyApi.generateSecret")}
           </Button>
+        </div>
+        <div className="flex min-h-11 items-center justify-between gap-3 border-t border-border-subtle pt-3">
+          <div className="min-w-0 space-y-1">
+            <label htmlFor={`${titleId}-split`} className="block text-sm font-medium">{t("supplyApi.splitVariants")}</label>
+            <p id={`${titleId}-split-hint`} className="text-sm text-muted-foreground">{t("supplyApi.splitVariantsHint")}</p>
+          </div>
+          <Switch
+            id={`${titleId}-split`}
+            aria-describedby={`${titleId}-split-hint`}
+            checked={settings.split_specs === true}
+            disabled={busy}
+            onCheckedChange={checked => void changeCatalog(checked)}
+          />
         </div>
         {error && !panel && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </div>

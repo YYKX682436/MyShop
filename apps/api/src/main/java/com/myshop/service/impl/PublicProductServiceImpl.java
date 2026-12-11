@@ -149,12 +149,17 @@ public class PublicProductServiceImpl implements PublicProductService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<PublicProductResponse> summaries(List<UUID> ids, UUID userId) {
-        return buildResponses(productRepository.findAllById(ids), userId, false);
+    public List<PublicProductResponse> summaries(List<UUID> ids, UUID userId, boolean includeSpecs) {
+        return buildResponses(productRepository.findAllById(ids), userId, false, includeSpecs);
     }
 
     private List<PublicProductResponse> buildResponses(Collection<Product> products,
                                                        UUID requestUserId, boolean detail) {
+        return buildResponses(products, requestUserId, detail, detail);
+    }
+
+    private List<PublicProductResponse> buildResponses(Collection<Product> products,
+                                                       UUID requestUserId, boolean detail, boolean includeSpecs) {
         if (products.isEmpty()) return List.of();
         List<UUID> productIds = products.stream().map(Product::getId).toList();
         List<ProductSpec> specs = productSpecRepository
@@ -191,7 +196,7 @@ public class PublicProductServiceImpl implements PublicProductService {
                     ProductCategory category = categories.get(product.getCategoryId());
                     return toResponse(product, specsByProduct.getOrDefault(product.getId(), List.of()),
                             resolvedPrices, stock, sales.getOrDefault(product.getId(), 0L), category,
-                            ProductCategoryPath.from(category, categories), detail,
+                            ProductCategoryPath.from(category, categories), detail, includeSpecs,
                             SiteRequestContext.getSite() != null && requestUserId != null,
                             requestUserId != null && level != null && !level.isDefault(), requestUserId);
                 })
@@ -208,7 +213,7 @@ public class PublicProductServiceImpl implements PublicProductService {
                                               Map<PriceTarget, PriceResolution> prices,
                                               Map<PriceTarget, ProductInventoryBatchService.StockSnapshot> stock,
                                              long salesCount, ProductCategory category,
-                                             ProductCategoryPath categoryPath, boolean detail, boolean siteCustomer,
+                                             ProductCategoryPath categoryPath, boolean detail, boolean includeSpecs, boolean siteCustomer,
                                              boolean agentNoticeEligible, UUID requestUserId) {
         boolean hasSpecs = product.isSpecEnabled() && !specs.isEmpty();
         PriceResolution effectivePrice = hasSpecs
@@ -222,8 +227,8 @@ public class PublicProductServiceImpl implements PublicProductService {
                 : product.getRetailPrice();
         ProductInventoryBatchService.StockSnapshot rootStock = stock.getOrDefault(
                 new PriceTarget(product.getId(), null), new ProductInventoryBatchService.StockSnapshot(0L, false));
-        List<PublicProductSpecResponse> specResponses = detail && hasSpecs
-                ? specs.stream().map(spec -> toSpecResponse(product, spec, prices, stock, siteCustomer)).toList()
+        List<PublicProductSpecResponse> specResponses = includeSpecs && hasSpecs
+                ? specs.stream().map(spec -> toSpecResponse(product, spec, prices, stock, siteCustomer, detail)).toList()
                 : List.of();
         String agentNoticeText = detail && agentNoticeEligible ? product.getAgentNoticeText() : null;
         if (agentNoticeText != null && agentNoticeText.isBlank()) agentNoticeText = null;
@@ -257,14 +262,14 @@ public class PublicProductServiceImpl implements PublicProductService {
     private PublicProductSpecResponse toSpecResponse(Product product, ProductSpec spec,
                                                      Map<PriceTarget, PriceResolution> prices,
                                                      Map<PriceTarget, ProductInventoryBatchService.StockSnapshot> stock,
-                                                     boolean siteCustomer) {
+                                                     boolean siteCustomer, boolean includeSupplierFields) {
         PriceResolution price = prices.get(new PriceTarget(product.getId(), spec.getId()));
         ProductInventoryBatchService.StockSnapshot stockSnapshot = stock.getOrDefault(
                 new PriceTarget(product.getId(), spec.getId()), new ProductInventoryBatchService.StockSnapshot(0L, false));
         return new PublicProductSpecResponse(spec.getId(), spec.getName(), price.price(), siteCustomer && product.getStockMode() != StockMode.SUPPLIER && price.pricingSource() == com.myshop.constant.PricingSource.SUBSITE && price.price().signum() == 0, spec.getRetailPrice(),
                 stockSnapshot.available(), stockSnapshot.unlimited(),stockSnapshot.status(),stockSnapshot.minQuantity(),stockSnapshot.maxQuantity(),
                 product.getStockMode().name(),
-                product.getStockMode()==StockMode.SUPPLIER && supplierStockService!=null
+                includeSupplierFields && product.getStockMode()==StockMode.SUPPLIER && supplierStockService!=null
                         ? supplierStockService.fields(product.getId(),spec.getId()) : null);
     }
 

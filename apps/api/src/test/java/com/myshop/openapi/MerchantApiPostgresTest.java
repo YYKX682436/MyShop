@@ -417,6 +417,185 @@ class MerchantApiPostgresTest {
     }
 
     @Test
+    void merchantCanPublishThreeOrderableSingleSpecAliasesWithoutBreakingCanonicalIds()
+            throws Exception {
+        String name = "split-" + UUID.randomUUID().toString().replaceAll("[0-9]", "a");
+        var category = jdbc.queryForMap(
+                "INSERT INTO product_categories(name) VALUES (?) RETURNING id,category_no", name);
+        String directory = category.get("category_no").toString();
+        var product = jdbc.queryForMap(
+                """
+                INSERT INTO products(title,category_id,retail_price,cost_price,spec_enabled,cover_url)
+                VALUES (?,?,30,2,true,'/api/uploads/test.webp') RETURNING id,product_no
+                """, name, category.get("id"));
+        UUID productId = (UUID) product.get("id");
+        String productNo = product.get("product_no").toString();
+        var week = catalogSpec(productId, "周卡", "10.00", 1, true);
+        var month = catalogSpec(productId, "月卡", "20.00", 2, true);
+        var year = catalogSpec(productId, "年卡", "30.00", 3, true);
+        var hidden = catalogSpec(productId, "隐藏卡", "50.00", 0, false);
+        jdbc.update(
+                "INSERT INTO user_secret_prices(user_id,product_id,spec_id,price) VALUES (?,?,?,17.50)",
+                user, productId, month.id());
+        jdbc.update(
+                """
+                INSERT INTO product_level_price_overrides(product_id,spec_id,user_level_id,price)
+                SELECT ?,?,id,28 FROM user_levels WHERE is_default
+                """, productId, year.id());
+
+        String token = sessions.create(users.findById(user).orElseThrow()).value();
+        var http = HttpClient.newHttpClient();
+        String settings = "/api/user/open-api?expected_user_id=" + user;
+        String preference = "/api/user/open-api/catalog";
+        String enabled = json.writeValueAsString(Map.of("expected_user_id", user, "split_specs", true));
+        assertFalse(browserData(browserApi(http, settings, token, "GET", null)).get("split_specs").asBoolean());
+        var original = client.list(connection, name, directory, 1);
+        assertEquals(1, original.reportedCount());
+        assertEquals(1, original.reportedPages());
+        assertEquals(productNo, original.items().getFirst().id());
+        assertEquals(1, original.items().getFirst().skuType());
+        var canonicalDetail = client.detail(connection, productNo);
+        assertEquals(Set.of(week.id().toString(), month.id().toString(), year.id().toString()),
+                new HashSet<>(canonicalDetail.skus().stream().map(SupplierModels.Sku::id).toList()));
+
+        assertEquals(401, browserApi(http, preference, null, "PUT", enabled).statusCode());
+        UUID other = member();
+        String otherToken = sessions.create(users.findById(other).orElseThrow()).value();
+        assertEquals(409, browserApi(http, preference, otherToken, "PUT", enabled).statusCode());
+        String unauthorized = json.writeValueAsString(Map.of("expected_user_id", other, "split_specs", true));
+        assertEquals(403, browserApi(http, preference, otherToken, "PUT", unauthorized).statusCode());
+        var otherConnection = enable(other);
+
+        var saved = browserData(browserApi(http, preference, token, "PUT", enabled));
+        assertTrue(saved.path("split_specs").asBoolean());
+        assertFalse(saved.has("app_secret"));
+        assertTrue(browserData(browserApi(http, settings, token, "GET", null)).path("split_specs").asBoolean());
+        var aliases = client.list(connection, productNo, directory, 1);
+        assertEquals(3, aliases.reportedCount());
+        assertEquals(1, aliases.reportedPages());
+        var aliasIds = Set.of(week.alias(), month.alias(), year.alias());
+        assertFalse(aliasIds.contains(productNo));
+        assertEquals(aliasIds,
+                new HashSet<>(aliases.items().stream().map(SupplierModels.Summary::id).toList()));
+        var otherListing = client.list(otherConnection, name, directory, 1);
+        assertEquals(1, otherListing.reportedCount());
+        assertEquals(productNo, otherListing.items().getFirst().id());
+        assertEquals(1, otherListing.items().getFirst().skuType());
+        assertEquals(canonicalDetail, client.detail(connection, productNo));
+        assertEquals(List.of(month.alias()), client.list(connection, "月卡", directory, 1)
+                .items().stream().map(SupplierModels.Summary::id).toList());
+        assertEquals(List.of(month.alias()), client.list(connection, month.alias(), directory, 1)
+                .items().stream().map(SupplierModels.Summary::id).toList());
+        assertTrue(client.list(connection, hidden.alias(), directory, 1).items().isEmpty());
+        assertThrows(SupplierException.class, () -> client.detail(connection, hidden.alias()));
+
+        assertSingleSpecAlias(aliases, week, "10.00");
+        assertSingleSpecAlias(aliases, month, "17.50");
+        assertSingleSpecAlias(aliases, year, "28.00");
+        var filtered = signed("goods/getList", json.writeValueAsString(
+                Map.of("dirId", directory, "goodsType", 1, "skuType", 0, "showDirId", 1))).path("data");
+        assertEquals(3, filtered.path("allCount").asInt());
+        assertTrue(filtered.path("items").get(0).path("dirIds").toString().contains(directory));
+        var filteredOut = signed("goods/getList", json.writeValueAsString(
+                Map.of("dirId", directory, "skuType", 1))).path("data");
+        assertEquals(0, filteredOut.path("allCount").asInt());
+
+        String outer = "split-order-" + UUID.randomUUID();
+        assertThrows(SupplierException.class, () -> client.createPurchase(connection,
+                new SupplierModels.PurchaseRequest(month.alias(), 1, "", outer, new BigDecimal("17.50"),
+                        week.id().toString(), List.of())));
+        var request = new SupplierModels.PurchaseRequest(
+                month.alias(), 1, "", outer, new BigDecimal("17.50"), "", List.of());
+        var purchase = client.createPurchase(connection, request);
+        assertEquals(purchase, client.createPurchase(connection, new SupplierModels.PurchaseRequest(
+                productNo, 1, "", outer, new BigDecimal("17.50"), month.id().toString(), List.of())));
+        assertEquals(1, purchase.cards().size());
+        assertTrue(purchase.cards().getFirst().number().startsWith("月卡-"));
+        assertEquals(month.id(), jdbc.queryForObject(
+                """
+                SELECT i.spec_id FROM order_items i JOIN open_api_orders o ON o.order_id=i.order_id
+                WHERE o.user_id=? AND o.outer_number=?
+                """, UUID.class, user, outer));
+        assertEquals(0, client.purchaseDetail(connection, outer).money().compareTo(new BigDecimal("17.50")));
+        assertEquals(0, client.account(connection).balance().compareTo(new BigDecimal("82.50")));
+        assertEquals(1, client.detail(connection, month.alias()).skus().getFirst().stock());
+        var canonicalPurchase = client.createPurchase(connection, new SupplierModels.PurchaseRequest(
+                productNo, 1, "", outer + "-canonical", new BigDecimal("10.00"), week.id().toString(), List.of()));
+        assertTrue(canonicalPurchase.cards().getFirst().number().startsWith("周卡-"));
+
+        jdbc.update(
+                """
+                INSERT INTO products(title,category_id,retail_price,cost_price)
+                SELECT ? || '-' || i,?,1,1 FROM generate_series(1,48) AS fixture(i)
+                """, name, category.get("id"));
+        var first = client.list(connection, name, directory, 1);
+        var second = client.list(connection, name, directory, 2);
+        assertEquals(51, first.reportedCount());
+        assertEquals(2, first.reportedPages());
+        assertEquals(50, first.items().size());
+        assertEquals(1, second.items().size());
+        var distinct = new HashSet<>(first.items().stream().map(SupplierModels.Summary::id).toList());
+        assertTrue(distinct.add(second.items().getFirst().id()));
+        assertTrue(distinct.containsAll(aliasIds));
+
+        String disabled = json.writeValueAsString(Map.of("expected_user_id", user, "split_specs", false));
+        assertFalse(browserData(browserApi(http, preference, token, "PUT", disabled)).path("split_specs").asBoolean());
+        var restored = client.list(connection, name, directory, 1);
+        assertEquals(49, restored.reportedCount());
+        assertTrue(restored.items().stream().anyMatch(item -> item.id().equals(productNo) && item.skuType() == 1));
+        assertTrue(restored.items().stream().noneMatch(item -> aliasIds.contains(item.id())));
+        assertEquals(0, client.detail(connection, month.alias()).skuType());
+        assertEquals(purchase, client.createPurchase(connection, request));
+        assertEquals(3, client.detail(connection, productNo).skus().size());
+        var aliasAfterDisable = client.createPurchase(connection, new SupplierModels.PurchaseRequest(
+                month.alias(), 1, "", outer + "-legacy-alias", new BigDecimal("17.50"), "", List.of()));
+        assertTrue(aliasAfterDisable.cards().getFirst().number().startsWith("月卡-"));
+        browserData(browserApi(http, preference, token, "PUT", enabled));
+        var soldOut = client.list(connection, month.alias(), directory, 1).items().getFirst();
+        assertEquals(month.alias(), soldOut.id());
+        assertEquals(1, soldOut.status());
+        assertEquals(0, client.detail(connection, month.alias()).skus().getFirst().stock());
+        assertThrows(SupplierException.class, () -> client.createPurchase(connection,
+                new SupplierModels.PurchaseRequest(
+                        month.alias(), 1, "", outer + "-no-stock", new BigDecimal("17.50"), "", List.of())));
+    }
+
+    private record CatalogSpec(UUID id, String alias, String title, int stock) {}
+
+    private CatalogSpec catalogSpec(UUID productId, String title, String price, int stock, boolean visible) {
+        var row = jdbc.queryForMap(
+                """
+                INSERT INTO product_specs(product_id,name,retail_price,cost_price,is_visible)
+                VALUES (?,?,?,2,?) RETURNING id,open_api_goods_no
+                """, productId, title, new BigDecimal(price), visible);
+        UUID id = (UUID) row.get("id");
+        for (int i = 0; i < stock; i++) {
+            jdbc.update(
+                    """
+                    INSERT INTO card_keys(product_id,spec_id,content_parts,content_fingerprint,status)
+                    VALUES (?,?,jsonb_build_array(cast(? as text),'test-pin'),?,'AVAILABLE')
+                    """, productId, id, title + "-" + i, UUID.randomUUID().toString());
+        }
+        return new CatalogSpec(id, row.get("open_api_goods_no").toString(), title, stock);
+    }
+
+    private void assertSingleSpecAlias(SupplierModels.Page page, CatalogSpec spec, String price) {
+        var summary = page.items().stream().filter(item -> item.id().equals(spec.alias())).findFirst().orElseThrow();
+        var expected = new BigDecimal(price);
+        assertEquals(0, summary.skuType());
+        assertEquals(0, summary.cost().compareTo(expected));
+        assertTrue(summary.name().contains(spec.title()));
+        var detail = client.detail(connection, spec.alias());
+        assertEquals(0, detail.skuType());
+        assertEquals(1, detail.skus().size());
+        var sku = detail.skus().getFirst();
+        assertEquals("", sku.id());
+        assertEquals(spec.stock(), sku.stock());
+        assertEquals(0, sku.cost().compareTo(expected));
+        assertEquals("http://localhost/api/uploads/test.webp", detail.snapshot().path("imgUrl").asText());
+    }
+
+    @Test
     void manualDeliveryComplaintEvidenceRepliesAndRefundAreDurable() throws Exception {
         UUID category =
                 jdbc.queryForObject(
@@ -857,11 +1036,15 @@ class MerchantApiPostgresTest {
         try {
             var settings = credentials.selfSettings(user);
             assertFalse(settings.enabled());
+            assertFalse(settings.splitSpecs());
             assertNull(settings.appId());
             assertNull(settings.secretSuffix());
             var denied = assertThrows(com.myshop.exception.BusinessException.class,
                     () -> credentials.rotate(user, true));
             assertEquals(403, denied.getHttpStatus().value());
+            var catalogDenied = assertThrows(com.myshop.exception.BusinessException.class,
+                    () -> credentials.updateCatalog(user, true));
+            assertEquals(403, catalogDenied.getHttpStatus().value());
         } finally {
             com.myshop.context.SiteRequestContext.clear();
         }

@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -40,6 +41,14 @@ public class UserMerchantController {
                 .body(ApiResponse.success(Map.of("app_secret", secret)));
     }
 
+    @PutMapping("/catalog")
+    public ResponseEntity<ApiResponse<MerchantCredentials.SelfSettings>> updateCatalog(
+            @RequestBody CatalogChange change) {
+        if (change.splitSpecs() == null) throw MerchantCredentials.bad("请指定规格拆分状态");
+        var settings = merchants.updateCatalog(requireViewer(change.expectedUserId()), change.splitSpecs());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(settings));
+    }
+
     // The expected ID detects a changed browser session. Authorization uses only the session.
     private static UUID requireViewer(String expectedUserId) {
         UUID expected;
@@ -56,4 +65,6 @@ public class UserMerchantController {
     }
 
     public record SecretChange(Boolean reset, String expectedUserId) {}
+
+    public record CatalogChange(Boolean splitSpecs, String expectedUserId) {}
 }

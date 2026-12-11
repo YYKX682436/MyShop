@@ -553,6 +553,10 @@ export const userApi = {
     request<UserProfile>("/user/profile", { signal }),
   getOpenApi: (userId: string, signal?: AbortSignal) =>
     request<MerchantApiSettings>(`/user/open-api?expected_user_id=${encodeURIComponent(userId)}`, { signal, cache: "no-store" }),
+  updateOpenApiCatalog: (userId: string, splitSpecs: boolean) =>
+    request<MerchantApiSettings>("/user/open-api/catalog", {
+      method: "PUT", body: JSON.stringify({ expected_user_id: userId, split_specs: splitSpecs }), cache: "no-store",
+    }),
   rotateOpenApi: (userId: string, reset: boolean) =>
     request<{ app_secret: string }>("/user/open-api/secret", {
       method: "POST", body: JSON.stringify({ reset, expected_user_id: userId }), cache: "no-store",

@@ -7,6 +7,8 @@ import com.myshop.entity.ProductCategory;
 import com.myshop.entity.SupplierProductMapping;
 import com.myshop.model.CustomerInputField;
 import com.myshop.model.response.PublicProductResponse;
+import com.myshop.model.response.PublicProductSpecResponse;
+import com.myshop.openapi.MerchantOrders;
 import com.myshop.repository.ProductCategoryRepository;
 import com.myshop.repository.SiteConfigRepository;
 import com.myshop.repository.SupplierProductMappingRepository;
@@ -61,11 +63,30 @@ public class KayixinCatalog {
         return new Directory(c.getCategoryNo(), c.getName(), "", children, List.of());
     }
 
-    private record Goods(UUID id, long number, int type, int multiple, long dir, Long parent) {}
+    private record Goods(
+            UUID id, long number, int type, int multiple, long dir, Long parent, UUID specId) {}
 
-    private static final String FROM = " FROM open_api_catalog_goods p WHERE true";
+    private static final String STANDARD_GOODS =
+            """
+            SELECT id,product_no,goods_type,multiple,category_no,parent_no,title,spec_enabled,
+                   sort_weight,NULL::uuid AS spec_id,NULL::text AS spec_name,
+                   product_no AS parent_product_no,0 AS spec_sort_order
+            FROM open_api_catalog_goods
+            """;
+    private static final String VARIANT_GOODS =
+            """
+            SELECT id,product_no,goods_type,multiple,category_no,parent_no,title,spec_enabled,
+                   sort_weight,spec_id,spec_name,parent_product_no,spec_sort_order
+            FROM open_api_catalog_variants
+            """;
+    private static final String FROM_STANDARD = " FROM (" + STANDARD_GOODS + ") p WHERE true";
+    private static final String FROM_SPLIT =
+            " FROM (" + STANDARD_GOODS + " WHERE NOT spec_enabled UNION ALL " + VARIANT_GOODS
+                    + ") p WHERE true";
+    private static final String FROM_BOTH =
+            " FROM (" + STANDARD_GOODS + " UNION ALL " + VARIANT_GOODS + ") p WHERE p.product_no=?";
     private static final String SELECT =
-            "SELECT id,product_no,goods_type,multiple,category_no,parent_no";
+            "SELECT id,product_no,goods_type,multiple,category_no,parent_no,spec_id";
 
     private List<Goods> rows(String sql, List<Object> args) {
         return jdbc.query(
@@ -77,19 +98,21 @@ public class KayixinCatalog {
                                 r.getInt(3),
                                 r.getInt(4),
                                 r.getLong(5),
-                                r.getObject(6, Long.class)),
+                                r.getObject(6, Long.class),
+                                r.getObject(7, UUID.class)),
                 args.toArray());
     }
 
     public Object list(
             UUID user,
+            boolean splitSpecs,
             int page,
             Integer type,
             Integer sku,
             String keyword,
             Long dir,
             boolean showDir) {
-        StringBuilder sql = new StringBuilder(FROM);
+        StringBuilder sql = new StringBuilder(splitSpecs ? FROM_SPLIT : FROM_STANDARD);
         List<Object> args = new ArrayList<>();
         if (type != null) {
             sql.append(" AND p.goods_type=?");
@@ -100,9 +123,17 @@ public class KayixinCatalog {
             args.add(sku == 1);
         }
         if (keyword != null) {
-            sql.append(" AND (strpos(lower(p.title), lower(?))>0 OR p.product_no::text=?)");
+            sql.append(" AND (strpos(lower(p.title), lower(?))>0 OR p.product_no::text=?");
             args.add(keyword);
             args.add(keyword);
+            if (splitSpecs) {
+                sql.append(
+                        " OR strpos(lower(p.title || ' - ' || p.spec_name), lower(?))>0"
+                                + " OR p.parent_product_no::text=?");
+                args.add(keyword);
+                args.add(keyword);
+            }
+            sql.append(")");
         }
         if (dir != null) {
             sql.append(" AND (p.category_no=? OR p.parent_no=?)");
@@ -111,30 +142,47 @@ public class KayixinCatalog {
         }
         long count = jdbc.queryForObject("SELECT count(*) " + sql, Long.class, args.toArray());
         args.add((long) (page - 1) * 50);
-        var selected =
-                rows(sql + " ORDER BY p.sort_weight DESC,p.product_no LIMIT 50 OFFSET ?", args);
+        String order =
+                splitSpecs
+                        ? "p.sort_weight DESC,p.parent_product_no,p.spec_sort_order,p.product_no"
+                        : "p.sort_weight DESC,p.product_no";
+        var selected = rows(sql + " ORDER BY " + order + " LIMIT 50 OFFSET ?", args);
+        boolean includeSpecs = selected.stream().anyMatch(g -> g.specId() != null);
         var summaries =
-                products.summaries(selected.stream().map(Goods::id).toList(), user).stream()
+                products.summaries(
+                                selected.stream().map(Goods::id).distinct().toList(),
+                                user,
+                                includeSpecs)
+                        .stream()
                         .collect(Collectors.toMap(PublicProductResponse::id, Function.identity()));
+        var specsById =
+                summaries.values().stream()
+                        .flatMap(p -> p.specs().stream())
+                        .collect(Collectors.toMap(PublicProductSpecResponse::id, Function.identity()));
         return Map.of(
                 "allCount",
                 count,
                 "allPage",
                 (count + 49) / 50,
                 "items",
-                selected.stream().map(g -> summary(g, summaries.get(g.id()), showDir)).toList());
+                selected.stream()
+                        .map(g -> summary(g, summaries.get(g.id()),
+                                g.specId() == null ? null : specsById.get(g.specId()), showDir))
+                        .toList());
     }
 
-    private Map<String, Object> summary(Goods g, PublicProductResponse p, boolean showDir) {
+    private Map<String, Object> summary(
+            Goods g, PublicProductResponse p, PublicProductSpecResponse spec, boolean showDir) {
+        if (g.specId() != null && spec == null) throw bad("商品规格不存在");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("goodsId", g.number());
-        result.put("name", p.title());
+        result.put("name", spec == null ? p.title() : p.title() + " - " + spec.name());
         result.put("faceValue", 0);
-        result.put("salesPrice", unitPrice(p.price(), g.multiple()));
+        result.put("salesPrice", unitPrice(spec == null ? p.price() : spec.price(), g.multiple()));
         result.put("goodsType", g.type());
         result.put("multiple", g.multiple());
         result.put("status", 1);
-        result.put("skuType", p.specEnabled() ? 1 : 0);
+        result.put("skuType", spec == null && p.specEnabled() ? 1 : 0);
         result.put("isRepeat", 1);
         result.put("isRefOrder", 0);
         result.put("isRefMoney", 0);
@@ -154,11 +202,17 @@ public class KayixinCatalog {
 
     public Object detail(UUID user, long number) {
         var g =
-                rows(FROM + " AND p.product_no=?", List.of(number)).stream()
-                        .findFirst()
-                        .orElseThrow(() -> bad("商品不存在"));
+                rows(FROM_BOTH, List.of(number)).stream()
+                        .findFirst().orElseThrow(() -> bad("商品不存在"));
         var p = products.getProduct(g.id(), user);
-        var result = summary(g, p, true);
+        var variant =
+                g.specId() == null
+                        ? null
+                        : p.specs().stream()
+                                .filter(spec -> g.specId().equals(spec.id()))
+                                .findFirst()
+                                .orElseThrow(() -> bad("商品规格不存在"));
+        var result = summary(g, p, variant, true);
         int siteMax =
                 RiskConfigPolicy.runtimeInteger(
                         "max_purchase_per_user",
@@ -169,9 +223,15 @@ public class KayixinCatalog {
         if ("SUPPLIER".equals(p.stockMode())) {
             for (var row : mappings.findByProductId(g.id())) supply.put(row.getSpecId(), row);
         }
-        result.put("minQuantity", Math.max(1, Objects.requireNonNullElse(p.minQuantity(), 1)));
-        result.put("maxQuantity", maxQuantity(p.maxQuantity(), siteMax));
-        result.put("stockCount", stock(p.stockAvailable(), p.unlimited(), supply.get(null)));
+        Integer minimum = variant == null ? p.minQuantity() : variant.minQuantity();
+        Integer maximum = variant == null ? p.maxQuantity() : variant.maxQuantity();
+        result.put("minQuantity", Math.max(1, Objects.requireNonNullElse(minimum, 1)));
+        result.put("maxQuantity", maxQuantity(maximum, siteMax));
+        result.put(
+                "stockCount",
+                variant == null
+                        ? stock(p.stockAvailable(), p.unlimited(), supply.get(null))
+                        : stock(variant.stockAvailable(), variant.unlimited(), supply.get(variant.id())));
         result.put("goodsDescribe", Objects.toString(p.description(), ""));
         result.put("goodsDetail", Objects.toString(p.detailMd(), ""));
         result.put("buyNotice", "");
@@ -179,7 +239,11 @@ public class KayixinCatalog {
         result.put("limitBalance", 0);
         Map<String, CustomerInputField> fields = new LinkedHashMap<>();
         p.customerInputFields().forEach(f -> fields.put(f.label(), f));
-        if (p.specEnabled()) {
+        if (variant != null) {
+            if (variant.supplierInputFields() != null) {
+                variant.supplierInputFields().forEach(f -> fields.putIfAbsent(f.label(), f));
+            }
+        } else if (p.specEnabled()) {
             var details = new ArrayList<Map<String, Object>>();
             var names = new ArrayList<Map<String, String>>();
             int min = Integer.MAX_VALUE, max = 0;
@@ -239,6 +303,35 @@ public class KayixinCatalog {
         }
         result.put("rechargeTemplates", fields.values().stream().map(this::template).toList());
         return result;
+    }
+
+    private record PurchaseAlias(long productNo, UUID specId) {}
+
+    public MerchantOrders.Purchase normalizePurchase(MerchantOrders.Purchase request) {
+        // Historical aliases must still produce the same fingerprint after a spec is archived.
+        // Checkout checks eligibility for new orders, after the idempotency check.
+        var aliases =
+                jdbc.query(
+                        """
+                        SELECT p.product_no,s.id
+                        FROM product_specs s JOIN products p ON p.id=s.product_id
+                        WHERE s.open_api_goods_no=?
+                        """,
+                        (r, n) -> new PurchaseAlias(r.getLong(1), r.getObject(2, UUID.class)),
+                        request.productNo());
+        if (aliases.isEmpty()) return request;
+        var alias = aliases.getFirst();
+        if (request.specId() != null && !alias.specId().equals(request.specId())) {
+            throw bad("商品规格与 goodsId 不匹配");
+        }
+        return new MerchantOrders.Purchase(
+                alias.productNo(),
+                alias.specId(),
+                request.quantity(),
+                request.safePrice(),
+                request.outerNumber(),
+                request.notifyUrl(),
+                request.inputs());
     }
 
     // MyShop prices one buyer unit. Kayixin prices each delivered unit and multiplies on purchase.
