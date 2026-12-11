@@ -10,7 +10,7 @@ import type { MerchantApiSettings } from "@/types"
 
 type SecretDialog = { kind: "confirm" } | { kind: "secret"; value: string }
 
-export function SupplyApiSettings() {
+export function SupplyApiSettings({ userId }: { userId: string }) {
   const { t } = useLocale()
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -23,11 +23,11 @@ export function SupplyApiSettings() {
 
   useEffect(() => {
     const controller = new AbortController()
-    userApi.getOpenApi(controller.signal).then(data => {
+    userApi.getOpenApi(userId, controller.signal).then(data => {
       if (!controller.signal.aborted) setSettings(data)
     }).catch(() => {})
     return () => controller.abort()
-  }, [])
+  }, [userId])
 
   useEffect(() => {
     const element = dialog.current
@@ -45,14 +45,14 @@ export function SupplyApiSettings() {
     setBusy(true)
     setError("")
     try {
-      const { app_secret } = await userApi.rotateOpenApi(reset)
+      const { app_secret } = await userApi.rotateOpenApi(userId, reset)
       setSettings(current => current && { ...current, secret_suffix: app_secret.slice(-4) })
       setPanel({ kind: "secret", value: app_secret })
     } catch (err) {
       setError(getApiErrorMessage(err, t))
       if (err instanceof ApiError && [403, 409].includes(err.status)) {
         dialog.current?.close()
-        await userApi.getOpenApi().then(setSettings).catch(() => {})
+        await userApi.getOpenApi(userId).then(setSettings).catch(() => setSettings(null))
       }
     } finally {
       setBusy(false)

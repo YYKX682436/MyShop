@@ -280,7 +280,7 @@ export default function MyPage() {
         </section>
       )}
 
-      {user.role === "USER" && <SupplyApiSettings key={user?.id} />}
+      {user.role === "USER" && <SupplyApiSettings key={user?.id} userId={user?.id} />}
 
       <section className="settings-group overflow-hidden rounded-card" aria-label={t("my.title")}>
         <AccountLink href="/my/subsite" icon={Store} label="我的分站" />

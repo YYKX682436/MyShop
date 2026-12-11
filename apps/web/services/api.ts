@@ -551,11 +551,11 @@ export const authApi = {
 export const userApi = {
   getProfile: (signal?: AbortSignal) =>
     request<UserProfile>("/user/profile", { signal }),
-  getOpenApi: (signal?: AbortSignal) =>
-    request<MerchantApiSettings>("/user/open-api", { signal, cache: "no-store" }),
-  rotateOpenApi: (reset: boolean) =>
+  getOpenApi: (userId: string, signal?: AbortSignal) =>
+    request<MerchantApiSettings>(`/user/open-api?expected_user_id=${encodeURIComponent(userId)}`, { signal, cache: "no-store" }),
+  rotateOpenApi: (userId: string, reset: boolean) =>
     request<{ app_secret: string }>("/user/open-api/secret", {
-      method: "POST", body: JSON.stringify({ reset }), cache: "no-store",
+      method: "POST", body: JSON.stringify({ reset, expected_user_id: userId }), cache: "no-store",
     }),
   updatePassword: (data: { old_password: string; new_password: string }) =>
     request<null>("/user/password", { method: "PUT", body: JSON.stringify(data) }),
