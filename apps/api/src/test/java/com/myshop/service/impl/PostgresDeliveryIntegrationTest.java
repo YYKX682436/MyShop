@@ -30,6 +30,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -1605,22 +1607,24 @@ class PostgresDeliveryIntegrationTest {
         verify(epayPaymentProvider).create(any());
     }
 
-    @Test
-    void signedReceiptAwaitingQueryIsDurableAndLaterConfirmsOnce() {
-        UUID orderId = insertPendingOrder("pending-query"); insertPaymentChannel("pending-query");
-        UUID product = UUID.randomUUID(); insertProduct(product); insertOrderItem(orderId, product); insertCard(product, "pending-query-card");
-        configurePaymentCreation("pending-query-trade");
-        UUID id = (UUID) paymentService.createPayment(orderId, "pending-query", new BigDecimal("10.00"), "pc").get("payment_id");
+    @ParameterizedTest
+    @ValueSource(strings = {"10.00", "10.03"})
+    void signedReceiptAwaitingQueryIsDurableAndLaterConfirmsOnce(String queriedAmount) {
+        String channel = "pending-query-" + queriedAmount.replace(".", "");
+        String trade = channel + "-trade";
+        UUID orderId = insertPendingOrder(channel); insertPaymentChannel(channel);
+        UUID product = UUID.randomUUID(); insertProduct(product); insertOrderItem(orderId, product); insertCard(product, channel + "-card");
+        configurePaymentCreation(trade);
+        UUID id = (UUID) paymentService.createPayment(orderId, channel, new BigDecimal("10.00"), "pc").get("payment_id");
         String merchant = scalar("select merchant_trade_no from payment_attempts where id=?", String.class, id);
-        configureSuccessfulCallback("pending-query-trade");
-        when(epayPaymentProvider.verifyAndParseCallback(any(), anyMap())).thenAnswer(inv -> {
-            PaymentProvider.WebhookRequest callback = inv.getArgument(0);
-            return new PaymentProvider.CallbackResult("epay:pending-query-trade", callback.parameter("out_trade_no"),
-                    "pending-query-trade", PaymentStatus.PAID, new BigDecimal("10.00"));
-        });
+        configureSuccessfulCallback(trade);
+        when(epayPaymentProvider.verifyAndParseCallback(any(), anyMap())).thenReturn(
+                new PaymentProvider.CallbackResult("epay:" + trade, merchant, trade, PaymentStatus.PAID, new BigDecimal("10.00")));
+        when(epayPaymentProvider.acceptsHigherQueryAmount()).thenReturn(true);
         when(epayPaymentProvider.query(any())).thenReturn(null,
-                new PaymentProvider.PaymentQueryResult(PaymentStatus.PAID, new BigDecimal("10.00"), "pending-query-trade"));
-        var request = callback(merchant, "pending-query-trade");
+                new PaymentProvider.PaymentQueryResult(
+                        PaymentStatus.PAID, new BigDecimal(queriedAmount), trade, merchant));
+        var request = callback(merchant, trade);
         assertEquals("FAIL", webhookService.handleWebhook("epay", request).body());
         assertEquals(1, number("select count(*) from webhook_events where order_id=? and process_result='LATE_PAID_UNVERIFIED'", orderId));
         assertEquals("PENDING", scalar("select status from orders where id=?", String.class, orderId));
@@ -1632,6 +1636,10 @@ class PostgresDeliveryIntegrationTest {
         assertEquals(1, number("select count(*) from webhook_events where order_id=? and process_result='SUCCESS'", orderId));
         assertEquals(1, number("select count(*) from card_keys where order_id=? and status='SOLD'", orderId));
         assertEquals("DELIVERED", scalar("select status from orders where id=?", String.class, orderId));
+        assertEquals(new BigDecimal("10.00"), scalar("select actual_amount from orders where id=?", BigDecimal.class, orderId));
+        assertEquals(new BigDecimal("10.00"), scalar("select amount from payment_attempts where id=?", BigDecimal.class, id));
+        assertEquals("10.00".equals(queriedAmount) ? null : queriedAmount,
+                scalar("select payload::jsonb->>'received_amount' from webhook_events where order_id=?", String.class, orderId));
     }
 
     @Test

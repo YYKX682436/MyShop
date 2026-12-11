@@ -20,6 +20,7 @@ public class EpayPaymentProvider implements PaymentProvider {
     @Override public String id() { return "epay"; }
     @Override public String displayName() { return "易支付兼容协议"; }
     @Override public boolean supportsServerSideQuery() { return true; }
+    @Override public boolean acceptsHigherQueryAmount() { return true; }
     @Override public boolean allowSignedCallbackWhenQueryUnavailable() { return true; }
     @Override public List<String> paymentTypes() { return List.of("alipay", "wxpay"); }
 
@@ -62,7 +63,8 @@ public class EpayPaymentProvider implements PaymentProvider {
     @Override
     public PaymentQueryResult query(PaymentQueryRequest request) {
         EpayService.OrderQueryResult result = epayService.queryOrder(channelConfig(request.config()), request.merchantTradeNo());
-        return result == null ? null : new PaymentQueryResult(result.status(), result.amount(), result.providerTradeNo());
+        return result == null ? null : new PaymentQueryResult(
+                result.status(), result.amount(), result.providerTradeNo(), result.merchantTradeNo());
     }
 
     private EpayService.ChannelConfig channelConfig(Map<String, String> config) {

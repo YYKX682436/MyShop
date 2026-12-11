@@ -26,7 +26,8 @@ Implement a Spring `@Component` that provides:
 
 `PaymentResult` contains only `providerTradeNo` and the standard
 `PaymentNextAction`. `PaymentQueryResult` contains `PaymentStatus`, exact
-`BigDecimal amount`, and `providerTradeNo`. The standard status values are
+`BigDecimal amount`, `providerTradeNo`, and the gateway's echoed
+`merchantTradeNo` when available. The standard status values are
 `PENDING`, `PAID`, `FAILED`, and `CLOSED`.
 
 ## PaymentNextAction
@@ -82,7 +83,10 @@ parameters, and raw body. The core flow is:
 5. Require the normalized event ID, merchant trade number, `PAID` status, and
    exact amount. If the provider supports server-side query, require a paid
    query result with a matching amount and trade identity, subject to the
-   provider's explicit query-unavailable policy.
+   provider's explicit query-unavailable policy. Epay can confirm a higher
+   queried collection amount when the signed callback matches the original
+   amount and the query echoes both trade numbers. The webhook event stores
+   the higher collection amount as `received_amount` alongside the signed amount.
 6. In one confirmation transaction mark the attempt and order paid, save the
    webhook event from the attempt snapshots, and register fulfillment only
    after commit. Event IDs make repeated callbacks idempotent.

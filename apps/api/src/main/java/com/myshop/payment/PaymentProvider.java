@@ -41,6 +41,11 @@ public interface PaymentProvider {
         throw new UnsupportedOperationException("Payment provider does not support server-side query");
     }
 
+    /** The query may report a higher collection amount for the very same signed payment. */
+    default boolean acceptsHigherQueryAmount() {
+        return false;
+    }
+
     /** A provider may allow a verified callback when it explicitly reports query unavailability. */
     default boolean allowSignedCallbackWhenQueryUnavailable() {
         return false;
@@ -126,7 +131,12 @@ public interface PaymentProvider {
     }
 
     record CallbackResult(String eventId, String merchantTradeNo, String providerTradeNo,
-                          PaymentStatus status, BigDecimal amount) { }
+                          PaymentStatus status, BigDecimal amount, BigDecimal receivedAmount) {
+        public CallbackResult(String eventId, String merchantTradeNo, String providerTradeNo,
+                              PaymentStatus status, BigDecimal amount) {
+            this(eventId, merchantTradeNo, providerTradeNo, status, amount, null);
+        }
+    }
 
     record PaymentQueryRequest(String merchantTradeNo, Map<String, String> config) {
         public PaymentQueryRequest {
@@ -134,7 +144,12 @@ public interface PaymentProvider {
         }
     }
 
-    record PaymentQueryResult(PaymentStatus status, BigDecimal amount, String providerTradeNo) { }
+    record PaymentQueryResult(PaymentStatus status, BigDecimal amount, String providerTradeNo,
+                              String merchantTradeNo) {
+        public PaymentQueryResult(PaymentStatus status, BigDecimal amount, String providerTradeNo) {
+            this(status, amount, providerTradeNo, null);
+        }
+    }
 
     record PaymentResult(String providerTradeNo, PaymentNextAction nextAction) { }
 
