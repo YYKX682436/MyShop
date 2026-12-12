@@ -1,17 +1,16 @@
 package com.myshop.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.myshop.constant.AccountPaymentStatus;
 import com.myshop.constant.AccountPaymentType;
-import com.myshop.context.RequestContext;
 import com.myshop.constant.OrderPaymentMethod;
 import com.myshop.constant.PricingType;
+import com.myshop.context.RequestContext;
 import com.myshop.context.SiteRequestContext;
-import com.myshop.controller.UserAccountController;
 import com.myshop.entity.PaymentAttempt;
 import com.myshop.entity.Subsite;
 import com.myshop.exception.BusinessException;
 import com.myshop.payment.PaymentCreationStatus;
-import com.myshop.payment.PaymentNextAction;
 import com.myshop.payment.PaymentProvider;
 import com.myshop.payment.PaymentStatus;
 import com.myshop.repository.AccountPaymentTransactionRepository;
@@ -25,10 +24,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -38,6 +39,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @EnabledIf(value = "postgresAvailable", disabledReason = "PostgreSQL test database or Docker required")
 @SpringBootTest
@@ -63,7 +67,8 @@ class AccountPaymentFlowIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired UserAccountService accounts;
-    @Autowired UserAccountController accountController;
+    @Autowired WebApplicationContext webContext;
+    @Autowired ObjectMapper objectMapper;
     @Autowired PaymentConfirmationTransactionService confirmations;
     @Autowired AccountPaymentTransactionRepository accountTransactions;
     @Autowired com.myshop.service.SupportTimelineService supportTimeline;
@@ -139,35 +144,43 @@ class AccountPaymentFlowIntegrationTest {
     }
 
     @Test
-    void rechargeDispatchIncludesTrustedClientIpInEpayForm() {
+    void rechargeHttpResponsesPreserveEpayFormTypeAndTrustedClientIp() throws Exception {
         UUID customer = user("recharge-form", "0.00", defaultLevel, null);
         String channel = paymentChannel("recharge-form-channel");
         String previous = scalar("SELECT config_value FROM site_configs WHERE config_key = 'recharge_enabled'", String.class);
         jdbc.update("UPDATE site_configs SET config_value = 'true' WHERE config_key = 'recharge_enabled'");
 
         String clientIp = "203.0.113.42";
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setRemoteAddr("127.0.0.1");
-        request.addHeader("X-Real-IP", clientIp);
+        var mvc = MockMvcBuilders.webAppContextSetup(webContext).build();
         RequestContext.set(new RequestContext.UserInfo(customer, "recharge-form-customer", "USER"));
         try {
-            var response = accountController.recharge(
-                    new UserAccountController.RechargeRequest(new BigDecimal("50.00"), channel, "pc"), request);
-            assertEquals(0, response.getCode());
-            Map<?, ?> result = assertInstanceOf(Map.class, response.getData());
-            UUID transactionId = assertInstanceOf(UUID.class, result.get("transaction_id"));
+            var response = mvc.perform(post("/user/account/recharges")
+                            .header("X-Real-IP", clientIp)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of(
+                                    "amount", 50, "channel_code", channel, "device", "mobile"))))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            var body = objectMapper.readTree(response.getContentAsByteArray());
+            assertEquals(0, body.path("code").asInt(-1), body::toString);
+            var result = body.path("data");
+            UUID transactionId = UUID.fromString(result.path("transaction_id").asText());
             accountTransactionIds.add(transactionId);
-            UUID paymentId = assertInstanceOf(UUID.class, result.get("payment_id"));
-            assertEquals(PaymentCreationStatus.READY, result.get("creation_status"));
+            UUID paymentId = UUID.fromString(result.path("payment_id").asText());
+            assertEquals("READY", result.path("creation_status").asText());
             assertEquals(clientIp, paymentAttempts.findById(paymentId).orElseThrow().getClientIpSnapshot());
 
-            var action = assertInstanceOf(PaymentNextAction.FormPost.class, result.get("next_action"));
-            assertEquals("https://pay.example.test/submit.php", action.url());
-            Map<String, String> fields = action.fields();
-            assertEquals(clientIp, fields.get("clientip"));
-            assertEquals("50.00", fields.get("money"));
-            assertEquals("https://shop.example.test/api/payments/webhook/epay", fields.get("notify_url"));
-            assertEquals("https://shop.example.test/my/balance?payment_transaction=" + transactionId, fields.get("return_url"));
+            var action = result.path("next_action");
+            assertEquals("form_post", action.path("type").asText());
+            assertEquals("https://pay.example.test/submit.php", action.path("url").asText());
+            var fields = action.path("fields");
+            assertEquals(clientIp, fields.path("clientip").asText());
+            assertEquals("50.00", fields.path("money").asText());
+            assertEquals("https://shop.example.test/api/payments/webhook/epay", fields.path("notify_url").asText());
+            assertEquals("https://shop.example.test/my/balance?payment_transaction=" + transactionId, fields.path("return_url").asText());
+
+            var lookup = mvc.perform(get("/user/account/transactions/{id}", transactionId))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            assertEquals(action, objectMapper.readTree(lookup.getContentAsByteArray()).at("/data/next_action"));
         } finally {
             RequestContext.clear();
             jdbc.update("UPDATE site_configs SET config_value = ? WHERE config_key = 'recharge_enabled'", previous);

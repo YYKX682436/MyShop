@@ -19,6 +19,7 @@ import com.myshop.entity.UserLevel;
 import com.myshop.exception.BusinessException;
 import com.myshop.model.response.BalanceTransactionResponse;
 import com.myshop.payment.PaymentNextAction;
+import com.myshop.payment.PaymentNextActionPayload;
 import com.myshop.repository.AccountPaymentTransactionRepository;
 import com.myshop.repository.BalanceTransactionRepository;
 import com.myshop.repository.ProductRepository;
@@ -382,9 +383,9 @@ public class UserAccountService {
         return result;
     }
 
-    private PaymentNextAction deserializeAction(String value) {
+    private Map<String, Object> deserializeAction(String value) {
         if (value == null || value.isBlank()) return null;
-        try { return objectMapper.readValue(value, PaymentNextAction.class); }
+        try { return PaymentNextActionPayload.from(objectMapper.readValue(value, PaymentNextAction.class)); }
         catch (Exception ignored) { return null; }
     }
 

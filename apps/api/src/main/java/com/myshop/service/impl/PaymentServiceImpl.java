@@ -555,7 +555,7 @@ public class PaymentServiceImpl implements PaymentService {
         result.put("payment_type", attempt.getPaymentType());
         result.put("amount", transaction.getAmount());
         result.put("next_action", attempt.getCreationStatus() == PaymentCreationStatus.READY
-                ? deserializeNextAction(attempt.getNextAction()) : null);
+                ? PaymentNextActionPayload.from(deserializeNextAction(attempt.getNextAction())) : null);
         result.put("expires_at", attempt.getExpiresAt());
         result.put("remaining_seconds", remainingSeconds(attempt.getExpiresAt()));
         result.put("can_retry", false);
