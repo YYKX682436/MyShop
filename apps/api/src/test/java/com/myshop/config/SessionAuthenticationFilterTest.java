@@ -53,6 +53,21 @@ class SessionAuthenticationFilterTest {
     }
 
     @Test
+    void legacySignedReadsDoNotResolveAnUnrelatedBrowserSession() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/client/goods/v2/goods/list");
+        request.setContextPath("/api");
+        request.setCookies(new Cookie("myshop_access_token", "unrelated-session"));
+        var response = new MockHttpServletResponse();
+        var reached = new java.util.concurrent.atomic.AtomicBoolean();
+
+        filter.doFilter(request, response, (req, res) -> reached.set(true));
+
+        org.junit.jupiter.api.Assertions.assertTrue(reached.get());
+        org.mockito.Mockito.verifyNoInteractions(sessions);
+        assertEquals(0, response.getHeaders("Set-Cookie").size());
+    }
+
+    @Test
     void activeServerSessionBuildsCurrentUserAuthorityFromDatabaseResolution() throws Exception {
         UUID userId = UUID.randomUUID();
         User user = user(userId, "database-user", "USER", 4, 0);

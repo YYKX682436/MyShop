@@ -37,7 +37,9 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getRequestURI().startsWith(request.getContextPath() + "/v3/");
+        return request.getRequestURI().startsWith(request.getContextPath() + "/v3/")
+                || com.myshop.openapi.legacy.LegacyKayixinWire
+                        .isReadRequest(request.getMethod(), request.getRequestURI());
     }
 
     @Override
