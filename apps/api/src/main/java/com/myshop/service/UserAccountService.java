@@ -125,7 +125,7 @@ public class UserAccountService {
 
     @Transactional
     public PaymentStart beginRecharge(UUID userId, BigDecimal amount,
-                                      String channelCode, String device) {
+                                      String channelCode, String device, String clientIp) {
         User user = requireStoreUser(userId, true);
         SiteContext site = siteContextFor(user, true);
         if (user.getRole() != UserRole.USER) throw bad("管理员无需充值");
@@ -148,14 +148,14 @@ public class UserAccountService {
         transaction.setChannelCodeSnapshot(channelCode.trim());
         transaction.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         accountTransactions.saveAndFlush(transaction);
-        Map<String, Object> intent = payments.prepareAccountPayment(transaction.getId(), channelCode.trim(), device);
+        Map<String, Object> intent = payments.prepareAccountPayment(transaction.getId(), channelCode.trim(), device, clientIp);
         return new PaymentStart(transaction.getId(), (UUID) intent.get("payment_id"),
                 AccountPaymentStatus.PENDING, requested, AccountPaymentType.RECHARGE);
     }
 
     @Transactional
     public PaymentStart beginUpgrade(UUID userId, UUID targetLevelId,
-                                     OrderPaymentMethod method, String channelCode, String device) {
+                                     OrderPaymentMethod method, String channelCode, String device, String clientIp) {
         User user = users.findByIdForUpdate(userId).orElseThrow(() -> bad("用户不存在"));
         SiteContext site = siteContextFor(user, false);
         if (user.getRole() != UserRole.USER || user.getIsDeleted() != 0) throw bad("当前账号不能自主升级");
@@ -180,7 +180,7 @@ public class UserAccountService {
             if (method == OrderPaymentMethod.ONLINE && existing.getPaymentMethod() == method
                     && targetLevelId.equals(existing.getTargetLevelId())
                     && java.util.Objects.equals(channelCode, existing.getChannelCodeSnapshot())) {
-                Map<String, Object> intent = payments.prepareAccountPayment(existing.getId(), channelCode, device);
+                Map<String, Object> intent = payments.prepareAccountPayment(existing.getId(), channelCode, device, clientIp);
                 return new PaymentStart(existing.getId(), (UUID) intent.get("payment_id"),
                         existing.getStatus(), existing.getAmount(), existing.getType());
             }
@@ -213,7 +213,7 @@ public class UserAccountService {
             transaction.setChannelCodeSnapshot(channelCode.trim());
             transaction.setExpiresAt(LocalDateTime.now().plusMinutes(30));
             accountTransactions.saveAndFlush(transaction);
-            Map<String, Object> intent = payments.prepareAccountPayment(transaction.getId(), channelCode.trim(), device);
+            Map<String, Object> intent = payments.prepareAccountPayment(transaction.getId(), channelCode.trim(), device, clientIp);
             return new PaymentStart(transaction.getId(), (UUID) intent.get("payment_id"),
                     transaction.getStatus(), amount, transaction.getType());
         }

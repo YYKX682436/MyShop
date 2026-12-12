@@ -6,9 +6,12 @@ import com.myshop.context.RequestContext;
 import com.myshop.constant.OrderPaymentMethod;
 import com.myshop.constant.PricingType;
 import com.myshop.context.SiteRequestContext;
+import com.myshop.controller.UserAccountController;
 import com.myshop.entity.PaymentAttempt;
 import com.myshop.entity.Subsite;
 import com.myshop.exception.BusinessException;
+import com.myshop.payment.PaymentCreationStatus;
+import com.myshop.payment.PaymentNextAction;
 import com.myshop.payment.PaymentProvider;
 import com.myshop.payment.PaymentStatus;
 import com.myshop.repository.AccountPaymentTransactionRepository;
@@ -23,6 +26,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -59,6 +63,7 @@ class AccountPaymentFlowIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired UserAccountService accounts;
+    @Autowired UserAccountController accountController;
     @Autowired PaymentConfirmationTransactionService confirmations;
     @Autowired AccountPaymentTransactionRepository accountTransactions;
     @Autowired com.myshop.service.SupportTimelineService supportTimeline;
@@ -131,6 +136,42 @@ class AccountPaymentFlowIntegrationTest {
         for (UUID levelId : levelIds) jdbc.update("DELETE FROM user_levels WHERE id = ?", levelId);
         userIds.clear(); levelIds.clear(); siteIds.clear(); accountTransactionIds.clear();
         productIds.clear(); specIds.clear(); categoryIds.clear(); channelCodes.clear();
+    }
+
+    @Test
+    void rechargeDispatchIncludesTrustedClientIpInEpayForm() {
+        UUID customer = user("recharge-form", "0.00", defaultLevel, null);
+        String channel = paymentChannel("recharge-form-channel");
+        String previous = scalar("SELECT config_value FROM site_configs WHERE config_key = 'recharge_enabled'", String.class);
+        jdbc.update("UPDATE site_configs SET config_value = 'true' WHERE config_key = 'recharge_enabled'");
+
+        String clientIp = "203.0.113.42";
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("127.0.0.1");
+        request.addHeader("X-Real-IP", clientIp);
+        RequestContext.set(new RequestContext.UserInfo(customer, "recharge-form-customer", "USER"));
+        try {
+            var response = accountController.recharge(
+                    new UserAccountController.RechargeRequest(new BigDecimal("50.00"), channel, "pc"), request);
+            assertEquals(0, response.getCode());
+            Map<?, ?> result = assertInstanceOf(Map.class, response.getData());
+            UUID transactionId = assertInstanceOf(UUID.class, result.get("transaction_id"));
+            accountTransactionIds.add(transactionId);
+            UUID paymentId = assertInstanceOf(UUID.class, result.get("payment_id"));
+            assertEquals(PaymentCreationStatus.READY, result.get("creation_status"));
+            assertEquals(clientIp, paymentAttempts.findById(paymentId).orElseThrow().getClientIpSnapshot());
+
+            var action = assertInstanceOf(PaymentNextAction.FormPost.class, result.get("next_action"));
+            assertEquals("https://pay.example.test/submit.php", action.url());
+            Map<String, String> fields = action.fields();
+            assertEquals(clientIp, fields.get("clientip"));
+            assertEquals("50.00", fields.get("money"));
+            assertEquals("https://shop.example.test/api/payments/webhook/epay", fields.get("notify_url"));
+            assertEquals("https://shop.example.test/my/balance?payment_transaction=" + transactionId, fields.get("return_url"));
+        } finally {
+            RequestContext.clear();
+            jdbc.update("UPDATE site_configs SET config_value = ? WHERE config_key = 'recharge_enabled'", previous);
+        }
     }
 
     @Test
@@ -214,7 +255,7 @@ class AccountPaymentFlowIntegrationTest {
         UUID target = level("paid-level", 100, true, new BigDecimal("29.00"), true, PricingType.RETAIL, null);
         UUID customer = user("balance-upgrade", "100.00", defaultLevel, null);
 
-        var result = accounts.beginUpgrade(customer, target, OrderPaymentMethod.BALANCE, null, "pc");
+        var result = accounts.beginUpgrade(customer, target, OrderPaymentMethod.BALANCE, null, "pc", null);
         accountTransactionIds.add(result.transactionId());
 
         assertEquals(AccountPaymentStatus.COMPLETED, result.status());
@@ -236,7 +277,7 @@ class AccountPaymentFlowIntegrationTest {
         assertEquals(List.of(freeTarget), overview.upgrades().stream().map(UserAccountService.UpgradeOption::levelId).toList());
         assertFalse(overview.upgrades().stream().anyMatch(value -> value.levelId().equals(unconfiguredTarget)));
 
-        var result = accounts.beginUpgrade(customer, freeTarget, OrderPaymentMethod.ONLINE, null, "pc");
+        var result = accounts.beginUpgrade(customer, freeTarget, OrderPaymentMethod.ONLINE, null, "pc", null);
         accountTransactionIds.add(result.transactionId());
 
         assertEquals(AccountPaymentStatus.COMPLETED, result.status());
@@ -253,7 +294,8 @@ class AccountPaymentFlowIntegrationTest {
         UUID customer = user("online-intent", "100.00", defaultLevel, null);
         String channel = paymentChannel("online-intent-channel");
 
-        var result = accounts.beginUpgrade(customer, target, OrderPaymentMethod.ONLINE, channel, "pc");
+        String clientIp = "203.0.113.42";
+        var result = accounts.beginUpgrade(customer, target, OrderPaymentMethod.ONLINE, channel, "pc", clientIp);
         accountTransactionIds.add(result.transactionId());
 
         assertNotNull(result.paymentId());
@@ -264,7 +306,10 @@ class AccountPaymentFlowIntegrationTest {
         assertNull(attempt.getOrderId());
         assertEquals(result.transactionId(), attempt.getAccountPaymentTransactionId());
         assertMoney("29.00", attempt.getAmount());
-        assertEquals("INTENT", attempt.getCreationStatus().name());
+        assertEquals(PaymentCreationStatus.INTENT, attempt.getCreationStatus());
+        var retry = accounts.beginUpgrade(customer, target, OrderPaymentMethod.ONLINE, channel, "pc", "203.0.113.43");
+        assertEquals(attempt.getId(), retry.paymentId());
+        assertEquals(clientIp, paymentAttempts.findById(attempt.getId()).orElseThrow().getClientIpSnapshot());
         assertEquals("SUCCESS", confirmations.confirmPaid(attempt.getId(), paid(attempt, "last-level-online-event")));
         assertEquals(target, scalar("SELECT user_level_id FROM users WHERE id = ?", UUID.class, customer));
         assertTrue(accounts.overview(customer).isHighestLevel());

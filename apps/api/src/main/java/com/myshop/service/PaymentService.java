@@ -27,7 +27,7 @@ public interface PaymentService {
     Map<String, Object> prepareRepayment(UUID orderId, String device);
 
     /** Join an account transaction to the existing durable payment INTENT flow. */
-    Map<String, Object> prepareAccountPayment(UUID accountTransactionId, String channelCode, String device);
+    Map<String, Object> prepareAccountPayment(UUID accountTransactionId, String channelCode, String device, String clientIp);
 
     /** Claim an already committed intent and contact its provider outside transactions. */
     Map<String, Object> dispatchPayment(UUID paymentId);
