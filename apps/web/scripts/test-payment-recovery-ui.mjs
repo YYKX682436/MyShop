@@ -109,6 +109,74 @@ try {
     await page.close()
     console.log(`Payment recovery UI ${viewport.width}px: checkout, unknown, submitting, safe resume, paid and stale-cache clearing passed`)
   }
+
+  const recharge = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  recharge.setDefaultTimeout(10000)
+  const rechargeErrors = []
+  recharge.on("pageerror", error => rechargeErrors.push(error.message))
+  const gatewayUrl = "https://fixture-gateway.example/submit.php"
+  const formAction = { type: "form_post", url: gatewayUrl, fields: { out_trade_no: "recharge-form", money: "50.00" } }
+  const qrAction = { type: "qr_code", value: "fixture-recharge-qr" }
+  let createAction = qrAction, status = "PENDING", statusReads = 0, gatewayPosts = 0
+  await recharge.route(gatewayUrl, async route => {
+    assert.equal(route.request().method(), "POST")
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(route.request().postData())), formAction.fields)
+    gatewayPosts++
+    await route.fulfill({ contentType: "text/html", body: "<h1>模拟收银台</h1>" })
+  })
+  await recharge.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname
+    let data = {}
+    if (path === "/api/user/profile") {
+      data = { id: "recharge-user", username: "充值测试", role: "USER", unlimited: false, balance: 0, user_level_id: "default" }
+    } else if (path === "/api/user/account/overview") {
+      data = { recharge_enabled: true, recharge_min_amount: 10, recharge_max_amount: 5000, withdrawal_enabled: false }
+    } else if (path === "/api/user/account/balance-transactions" || path === "/api/user/account/withdrawals") {
+      data = { list: [], pagination: { total: 0, page: 1, page_size: 20 } }
+    } else if (path === "/api/payment-channels") data = channels
+    else if (path === "/api/announcements/popups") data = []
+    else if (path === "/api/user/account/recharges") {
+      assert.equal(route.request().method(), "POST")
+      assert.equal(route.request().postDataJSON().amount, 50)
+      const id = createAction === qrAction ? "recharge-qr" : "recharge-form"
+      data = { account_transaction_id: id, account_status: "PENDING", status: "PENDING",
+        creation_status: "READY", next_action: createAction }
+    } else if (path.startsWith("/api/user/account/transactions/")) {
+      if (route.request().method() === "GET") {
+        statusReads++
+        await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: 502 }) })
+        return
+      }
+      data = { id: path.endsWith("/recharge-qr/refresh") ? "recharge-qr" : "recharge-form", status,
+        creation_status: "READY", next_action: status === "PENDING" ? createAction : null }
+    }
+    await route.fulfill({ json: ok(data) })
+  })
+  await recharge.goto(`${base}/my/balance`)
+  await recharge.getByLabel("充值金额").fill("50")
+  await recharge.getByRole("button", { name: /确认充值/ }).click()
+  await recharge.getByLabel("支付二维码").waitFor()
+  status = "COMPLETED"
+  await recharge.getByText("已完成", { exact: true }).waitFor()
+  assert.equal(await recharge.getByLabel("支付二维码").count(), 0)
+
+  createAction = formAction
+  status = "PENDING"
+  await recharge.getByRole("button", { name: /确认充值/ }).click()
+  await recharge.waitForURL(gatewayUrl)
+  assert.equal(gatewayPosts, 1)
+  assert.equal(statusReads, 0)
+
+  await recharge.goto(`${base}/my/balance?payment_transaction=recharge-form`)
+  const continuePayment = recharge.getByRole("button", { name: "继续支付" })
+  await continuePayment.waitFor()
+  assert.equal(gatewayPosts, 1)
+  await continuePayment.click()
+  await recharge.waitForURL(gatewayUrl)
+  assert.equal(gatewayPosts, 2)
+  assert.deepEqual(rechargeErrors, [])
+  await recharge.close()
+  console.log("Recharge UI: immediate QR, completed status, cashier form POST and explicit return retry passed")
 } finally {
   if (browser) await browser.close()
   web.kill("SIGTERM")

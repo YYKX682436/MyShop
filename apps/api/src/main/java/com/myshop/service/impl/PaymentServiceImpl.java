@@ -181,7 +181,8 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Map<String, Object> prepareAccountPayment(UUID accountTransactionId, String channelCode, String device) {
+    public Map<String, Object> prepareAccountPayment(UUID accountTransactionId, String channelCode, String device,
+                                                       String clientIp) {
         AccountPaymentTransaction transaction = accountPaymentTransactions.findByIdForUpdate(accountTransactionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BAD_REQUEST, "账户支付记录不存在"));
         if (transaction.getStatus() != AccountPaymentStatus.PENDING
@@ -203,7 +204,7 @@ public class PaymentServiceImpl implements PaymentService {
             return buildAccountResult(transaction, active);
         }
         PaymentContext context = resolveCreationContext(channelCode);
-        return createAccountIntent(transaction, context.channel(), context.provider(), device);
+        return createAccountIntent(transaction, context.channel(), context.provider(), device, clientIp);
     }
 
     private <T> T inTransactionPreservingExpiry(java.util.function.Supplier<T> operation) {
@@ -511,7 +512,7 @@ public class PaymentServiceImpl implements PaymentService {
     private Map<String, Object> createAccountIntent(AccountPaymentTransaction transaction,
                                                     PaymentChannel channel,
                                                     PaymentProvider provider,
-                                                    String device) {
+                                                    String device, String clientIp) {
         PaymentAttempt attempt = new PaymentAttempt();
         attempt.setOrderId(null);
         attempt.setAccountPaymentTransactionId(transaction.getId());
@@ -527,6 +528,7 @@ public class PaymentServiceImpl implements PaymentService {
         attempt.setCreationDevice(clean(device));
         attempt.setProductNameSnapshot(transaction.getType() == AccountPaymentType.RECHARGE
                 ? "余额充值" : "用户等级升级");
+        attempt.setClientIpSnapshot(clientIp);
         attempt.setNotifyUrlSnapshot(paymentUrls.webhookUrl(provider.id()));
         String prefix = null;
         if (transaction.getSubsiteId() != null) {

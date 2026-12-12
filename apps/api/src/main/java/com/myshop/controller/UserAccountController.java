@@ -1,11 +1,12 @@
 package com.myshop.controller;
 
 import com.myshop.common.ApiResponse;
+import com.myshop.config.ClientIpResolver;
 import com.myshop.context.RequestContext;
 import com.myshop.constant.OrderPaymentMethod;
-import com.myshop.payment.PaymentNextAction;
 import com.myshop.service.PaymentService;
 import com.myshop.service.UserAccountService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +27,7 @@ import java.util.UUID;
 public class UserAccountController {
     private final UserAccountService accounts;
     private final PaymentService payments;
+    private final ClientIpResolver clientIpResolver;
 
     public record RechargeRequest(BigDecimal amount, String channelCode, String device) { }
     public record UpgradeRequest(UUID targetLevelId, OrderPaymentMethod paymentMethod,
@@ -49,19 +51,20 @@ public class UserAccountController {
     }
 
     @PostMapping("/recharges")
-    public ApiResponse<?> recharge(@RequestBody RechargeRequest request) {
+    public ApiResponse<?> recharge(@RequestBody RechargeRequest request, HttpServletRequest httpRequest) {
         var start = accounts.beginRecharge(RequestContext.getUserId(), request == null ? null : request.amount(),
-                request == null ? null : request.channelCode(), request == null ? null : request.device());
+                request == null ? null : request.channelCode(), request == null ? null : request.device(),
+                clientIpResolver.resolve(httpRequest));
         Map<String, Object> result = new LinkedHashMap<>(payments.dispatchPayment(start.paymentId()));
         result.put("transaction_id", start.transactionId());
         return ApiResponse.success(result);
     }
 
     @PostMapping("/level-upgrades")
-    public ApiResponse<?> upgrade(@RequestBody UpgradeRequest request) {
+    public ApiResponse<?> upgrade(@RequestBody UpgradeRequest request, HttpServletRequest httpRequest) {
         var start = accounts.beginUpgrade(RequestContext.getUserId(), request == null ? null : request.targetLevelId(),
                 request == null ? null : request.paymentMethod(), request == null ? null : request.channelCode(),
-                request == null ? null : request.device());
+                request == null ? null : request.device(), clientIpResolver.resolve(httpRequest));
         if (start.paymentId() == null) {
             return ApiResponse.success(Map.of("transaction_id", start.transactionId(), "status", start.status(),
                     "amount", start.amount(), "account_type", start.type()));

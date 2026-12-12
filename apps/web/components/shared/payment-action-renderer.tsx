@@ -15,6 +15,7 @@ import type { PaymentNextAction } from "@/types"
 interface PaymentActionRendererProps {
   action: PaymentNextAction | null | undefined
   loadState: PaymentPageLoadPhase
+  autoExecute?: boolean
   statusError?: string | null
   retryAction?: ReactNode
   retryStatusAction?: ReactNode
@@ -49,6 +50,7 @@ function QrSurface({ children }: { children: ReactNode }) {
 export function PaymentActionRenderer({
   action,
   loadState,
+  autoExecute = true,
   statusError,
   retryAction,
   retryStatusAction,
@@ -86,12 +88,12 @@ export function PaymentActionRenderer({
   }, [t])
 
   useEffect(() => {
-    if (!decision || !isExecutablePaymentAction(decision)) return
+    if (!autoExecute || !decision || !isExecutablePaymentAction(decision)) return
     const signature = JSON.stringify(decision)
     if (executedRef.current === signature) return
     executedRef.current = signature
     triggerExecution(decision)
-  }, [decision, triggerExecution])
+  }, [autoExecute, decision, triggerExecution])
 
   const copy = async (value: string) => {
     try {

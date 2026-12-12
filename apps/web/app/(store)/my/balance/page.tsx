@@ -11,7 +11,9 @@ import { useAuth, useLocale } from "@/lib/context"
 import { detectPaymentDevice, formatDateTime, formatYuan } from "@/lib/utils"
 import { getApiErrorMessage, paymentApi, requestOrThrow, userAccountApi, userApi } from "@/services/api"
 import { WithdrawalPanel } from "./withdrawal-panel"
-import type { AccountPaymentCreateResult, AccountTransaction, BalanceTransaction, PublicPaymentChannel } from "@/types"
+import type { AccountTransaction, BalanceTransaction, PublicPaymentChannel } from "@/types"
+
+type RechargePayment = Pick<AccountTransaction, "id" | "status" | "creation_status" | "next_action" | "recovery_reason">
 
 function transactionLabel(type: BalanceTransaction["type"], t: (key: import("@/lib/i18n").TranslationKey) => string) {
   if (type === "WITHDRAWAL") return t("my.balanceTypeWithdrawal")
@@ -40,8 +42,7 @@ export default function MyBalancePage() {
   const [channels, setChannels] = useState<PublicPaymentChannel[]>([])
   const [selectedChannel, setSelectedChannel] = useState("")
   const [amount, setAmount] = useState("")
-  const [payment, setPayment] = useState<AccountPaymentCreateResult | null>(null)
-  const [transaction, setTransaction] = useState<AccountTransaction | null>(null)
+  const [transaction, setTransaction] = useState<RechargePayment | null>(null)
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<BalanceTransaction[]>([])
   const [historyTotal, setHistoryTotal] = useState(0)
@@ -100,28 +101,9 @@ export default function MyBalancePage() {
   useEffect(() => {
     if (!queryTransactionId || !isLoggedIn) return
     let cancelled = false
-    requestOrThrow(() => userAccountApi.getTransaction(queryTransactionId))
-      .then(async (value) => {
-        if (cancelled) return
-        setTransaction(value)
-        setPayment({
-          payment_id: value.payment_id,
-          account_transaction_id: value.id,
-          transaction_id: value.id,
-          order_id: null,
-          status: value.payment_status ?? "PENDING",
-          creation_status: value.creation_status,
-          payment_method: value.payment_method,
-          payment_type: value.payment_type,
-          payment_channel_code: value.channel_code,
-          next_action: value.next_action,
-          expires_at: value.expires_at ?? null,
-        })
-        const refreshed = await requestOrThrow(() => userAccountApi.refreshTransaction(queryTransactionId))
-        if (!cancelled) {
-          setTransaction(refreshed)
-          setPayment((current) => current ? { ...current, status: refreshed.payment_status ?? current.status, creation_status: refreshed.creation_status ?? current.creation_status, next_action: refreshed.next_action ?? current.next_action } : current)
-        }
+    requestOrThrow(() => userAccountApi.refreshTransaction(queryTransactionId))
+      .then((next) => {
+        if (!cancelled) setTransaction((current) => !current || (current.id === next.id && current.status === "PENDING") ? next : current)
       })
       .catch((error) => { if (!cancelled) toast.error(getApiErrorMessage(error, t)) })
     return () => { cancelled = true }
@@ -140,40 +122,44 @@ export default function MyBalancePage() {
   }, [activeTransactionId, activeTransactionStatus, loadHistory, refreshProfile])
 
   useEffect(() => {
-    if (!activeTransactionId || activeTransactionStatus !== "PENDING") return
+    if (!activeTransactionId || activeTransactionStatus !== "PENDING" || activeTransactionId === queryTransactionId) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       requestOrThrow(() => userAccountApi.refreshTransaction(activeTransactionId))
         .then((next) => {
           if (cancelled) return
-          setTransaction(next)
-          setPayment((current) => current ? { ...current, status: next.payment_status ?? current.status, creation_status: next.creation_status ?? current.creation_status, next_action: next.next_action ?? current.next_action } : current)
+          setTransaction((current) => current?.id === next.id && current.status === "PENDING" ? next : current)
         })
         .catch(() => {})
     }, 3000)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [activeTransactionId, activeTransactionStatus])
+  }, [activeTransactionId, activeTransactionStatus, queryTransactionId])
 
   const refreshActiveTransaction = useCallback(async () => {
     if (!transaction) return
     try {
       const next = await requestOrThrow(() => userAccountApi.refreshTransaction(transaction.id))
-      setTransaction(next)
-      setPayment((current) => current ? { ...current, status: next.payment_status ?? current.status, creation_status: next.creation_status ?? current.creation_status, next_action: next.next_action ?? current.next_action } : current)
+      setTransaction((current) => current?.id === next.id && current.status === "PENDING" ? next : current)
     } catch (error) { toast.error(getApiErrorMessage(error, t)) }
   }, [transaction, t])
 
   const submitRecharge = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!overview?.recharge_enabled || !selectedChannel) return
+    if (busy || !overview?.recharge_enabled || !selectedChannel || !canSubmitRecharge) return
     setBusy(true)
     try {
       const result = await requestOrThrow(() => userAccountApi.beginRecharge({
         amount: Number(amount), channel_code: selectedChannel, device,
       }))
-      setPayment(result)
       const id = result.account_transaction_id || result.transaction_id
-      if (id) setTransaction(await requestOrThrow(() => userAccountApi.getTransaction(id)))
+      if (!id) throw new Error(t("payment.loadFailed"))
+      setTransaction({
+        id,
+        status: result.account_status ?? "PENDING",
+        creation_status: result.creation_status,
+        next_action: result.next_action,
+        recovery_reason: null,
+      })
       toast.success(t("my.purchasePending"))
     } catch (error: unknown) {
       toast.error(getApiErrorMessage(error, t))
@@ -226,10 +212,11 @@ export default function MyBalancePage() {
             </Button>
           </form>
 
-          {payment && transaction?.status === "PENDING" && (
+          {transaction?.status === "PENDING" && (
             <div className="rounded-card border border-border-subtle bg-surface-muted/50 p-4">
-              <PaymentActionRenderer action={payment.next_action}
-                loadState={payment.next_action ? "ready" : payment.creation_status === "INTENT" || payment.creation_status === "SUBMITTING" ? "loading" : "ready"}
+              <PaymentActionRenderer key={transaction.id} action={transaction.next_action}
+                autoExecute={transaction.id !== queryTransactionId}
+                loadState={transaction.creation_status === "INTENT" || transaction.creation_status === "SUBMITTING" ? "loading" : "ready"}
                 retryAction={<Button type="button" variant="outline" onClick={() => void refreshActiveTransaction()}>{t("my.refreshPayment")}</Button>}
                 retryStatusAction={<Button type="button" variant="outline" onClick={() => void refreshActiveTransaction()}>{t("my.refreshPayment")}</Button>} />
               <div className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status"><Clock3 className="size-3.5" aria-hidden="true" />{t("my.purchasePending")}</div>
