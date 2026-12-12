@@ -27,9 +27,11 @@ import java.math.BigDecimal;
 import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.stream.StreamSupport;
 
 @EnabledIf("available")
 @SpringBootTest(
@@ -596,6 +598,181 @@ class MerchantApiPostgresTest {
     }
 
     @Test
+    void legacyGetPublishesCompleteCatalogWithVariantPricingAndKeepsV3Paging() throws Exception {
+        String name = "legacy-catalog-" + UUID.randomUUID();
+        var root = jdbc.queryForMap(
+                "INSERT INTO product_categories(name) VALUES (?) RETURNING id,category_no", name);
+        String categoryName = name + "-child";
+        var category = jdbc.queryForMap(
+                """
+                INSERT INTO product_categories(name,parent_id) VALUES (?,?)
+                RETURNING id,category_no
+                """, categoryName, root.get("id"));
+        String categoryNo = category.get("category_no").toString();
+        var product = jdbc.queryForMap(
+                """
+                INSERT INTO products(title,category_id,retail_price,cost_price,spec_enabled,cover_url,customer_input_fields)
+                VALUES (?,?,20,2,true,'/api/uploads/test.webp','[{"id":"account","label":"充值账户"}]')
+                RETURNING id,product_no
+                """, name, category.get("id"));
+        UUID productId = (UUID) product.get("id");
+        String productNo = product.get("product_no").toString();
+        var selected = catalogSpec(productId, "月卡", "20.00", 2, true);
+        var hidden = catalogSpec(productId, "隐藏款", "50.00", 0, false);
+        jdbc.update(
+                """
+                INSERT INTO product_specs(product_id,name,retail_price,cost_price)
+                SELECT ?, '可见款-' || n, 30, 2 FROM generate_series(1,52) AS fixture(n)
+                """, productId);
+        jdbc.update(
+                "INSERT INTO user_secret_prices(user_id,product_id,spec_id,price) VALUES (?,?,?,17.50)",
+                user, productId, selected.id());
+
+        String categoryPath = "/api/client/goods/v2/category";
+        String listPath = "/api/client/goods/v2/goods/list";
+        String detailPath = "/api/client/goods/v2/goods?goodsSN=" + selected.alias();
+        JsonNode categories = legacyResult(legacyGet(categoryPath));
+        assertTrue(categories.path("data").isArray());
+        assertEquals(categories.path("data").size(), categories.path("total").asInt());
+        var child = legacyRow(categories.path("data"), "categoryId", categoryNo);
+        assertTrue(child.path("categoryId").isIntegralNumber());
+        assertEquals(categoryName, child.path("categoryName").asText());
+        assertEquals(root.get("category_no").toString(), child.path("parentCategoryId").asText());
+        assertTrue(child.path("categoryThumb").isTextual());
+
+        assertFalse(credentials.selfSettings(user).splitSpecs());
+        JsonNode listing = legacyResult(legacyGet(listPath));
+        assertEquals(listing.path("data").size(), listing.path("total").asInt());
+        var offered = StreamSupport.stream(listing.path("data").spliterator(), false)
+                .filter(row -> categoryNo.equals(row.path("categoryId").asText())).toList();
+        assertEquals(53, offered.size());
+        assertEquals(53, offered.stream().map(row -> row.path("goodsSN").asLong()).distinct().count());
+        assertFalse(offered.stream().anyMatch(row -> Set.of(productNo, hidden.alias()).contains(row.path("goodsSN").asText())));
+        var row = legacyRow(listing.path("data"), "goodsSN", selected.alias());
+        assertTrue(row.path("goodsSN").isIntegralNumber());
+        assertEquals(name + " - 月卡", row.path("goodsName").asText());
+        assertEquals("http://localhost/api/uploads/test.webp", row.path("goodsThumb").asText());
+        assertEquals(categoryName, row.path("categoryName").asText());
+
+        JsonNode detail = legacyResult(legacyGet(detailPath));
+        assertEquals(selected.alias(), detail.path("goodsSN").asText());
+        assertEquals(selected.alias(), detail.path("goodsId").asText());
+        assertEquals(row.path("goodsName"), detail.path("goodsName"));
+        assertEquals(2, detail.path("goodsType").asInt());
+        assertEquals(2, detail.path("goodsStock").asInt());
+        assertEquals(1, detail.path("preUnitNum").asInt());
+        assertTrue(detail.path("goodsPrice").isTextual());
+        assertEquals(0, new BigDecimal("17.50").compareTo(new BigDecimal(detail.path("goodsPrice").asText())));
+        assertTrue(detail.path("ParamsTemplate").isTextual());
+        assertTrue(json.readTree(detail.path("ParamsTemplate").asText()).isArray());
+        assertEquals(400, legacyGet("/api/client/goods/v2/goods?goodsSN=" + hidden.alias()).path("code").asInt());
+
+        var standard = client.list(connection, name, categoryNo, 1);
+        assertEquals(1, standard.reportedCount());
+        assertEquals(productNo, standard.items().getFirst().id());
+        credentials.updateCatalog(user, true);
+        assertEquals(listing, legacyResult(legacyGet(listPath)));
+        var first = client.list(connection, name, categoryNo, 1);
+        var second = client.list(connection, name, categoryNo, 2);
+        assertEquals(53, first.reportedCount());
+        assertEquals(2, first.reportedPages());
+        assertEquals(50, first.items().size());
+        assertEquals(3, second.items().size());
+        assertEquals(0, client.detail(connection, selected.alias()).skuType());
+
+        var other = enable(member());
+        assertEquals(productNo, client.list(other, name, categoryNo, 1).items().getFirst().id());
+    }
+
+    @Test
+    void legacyGetAuthenticatesExactEncodedTargetAndSharesMerchantRestrictions() throws Exception {
+        String path = "/api/client/account/v2/profile";
+        String target = path + "?probe=%61%2B&next=2";
+        long now = Clock.systemUTC().instant().getEpochSecond();
+        JsonNode profile = legacyResult(legacyGet(target, target, now, connection.secret()));
+        assertTrue(profile.path("uid").isIntegralNumber());
+        assertEquals(connection.appId(), profile.path("uid").asText());
+        assertEquals(users.findById(user).orElseThrow().getUsername(), profile.path("username").asText());
+        assertTrue(profile.path("balance").isTextual());
+        assertEquals(0, new BigDecimal("100").compareTo(new BigDecimal(profile.path("balance").asText())));
+        assertLegacyUnauthorized(legacyGet(target, path + "?next=2&probe=%61%2B", now, connection.secret()));
+        assertLegacyUnauthorized(legacyGet(target, path + "?probe=a%2B&next=2", now, connection.secret()));
+        assertLegacyUnauthorized(legacyGet(target, target, now - 301, connection.secret()));
+        assertLegacyUnauthorized(legacyGet(target, target, now, "wrong-secret"));
+        var anonymous = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(origin + path)).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, anonymous.statusCode());
+        assertLegacyUnauthorized(json.readTree(anonymous.body()));
+        assertNotNull(client.account(connection));
+
+        credentials.update(user, new MerchantCredentials.Update(false, ""));
+        assertLegacyUnauthorized(legacyGet(path));
+        assertThrows(SupplierException.class, () -> client.account(connection));
+        credentials.update(user, new MerchantCredentials.Update(true, "8.8.8.8"));
+        assertLegacyUnauthorized(legacyGet(path));
+        assertThrows(SupplierException.class, () -> client.account(connection));
+        credentials.update(user, new MerchantCredentials.Update(true, "127.0.0.1\n::1"));
+        legacyResult(legacyGet(path));
+        assertNotNull(client.account(connection));
+    }
+
+    @Test
+    void legacySignatureDoesNotGrantAccessToOtherPathsOrMethods() throws Exception {
+        String order = "/api/client/goods/v2/order";
+        String admin = "/api/client/admin";
+        String listing = "/api/client/goods/v2/goods/list";
+        long now = Clock.systemUTC().instant().getEpochSecond();
+        var http = HttpClient.newHttpClient();
+        var requests = List.of(
+                legacyRequest(order, order, now, connection.secret()).POST(HttpRequest.BodyPublishers.noBody()),
+                legacyRequest(admin, admin, now, connection.secret()).GET(),
+                legacyRequest(listing, listing, now, connection.secret()).POST(HttpRequest.BodyPublishers.noBody()));
+        for (var request : requests) {
+            var reply = http.send(request.build(), HttpResponse.BodyHandlers.discarding());
+            assertEquals(401, reply.statusCode());
+        }
+    }
+
+    private JsonNode legacyGet(String target) throws Exception {
+        return legacyGet(target, target, Clock.systemUTC().instant().getEpochSecond(), connection.secret());
+    }
+
+    private JsonNode legacyGet(String target, String signedTarget, long timestamp, String secret) throws Exception {
+        var request = legacyRequest(target, signedTarget, timestamp, secret).GET().build();
+        var reply = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, reply.statusCode());
+        return json.readTree(reply.body());
+    }
+
+    private HttpRequest.Builder legacyRequest(String target, String signedTarget, long timestamp, String secret)
+            throws Exception {
+        String signed = connection.appId() + secret + signedTarget + timestamp;
+        String token = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1")
+                .digest(signed.getBytes(StandardCharsets.UTF_8)));
+        return HttpRequest.newBuilder(URI.create(origin + target))
+                .header("AppId", connection.appId())
+                .header("AppTimestamp", Long.toString(timestamp))
+                .header("AppToken", token);
+    }
+
+    private JsonNode legacyResult(JsonNode reply) {
+        assertEquals(100, reply.path("code").asInt(), () -> reply.path("msg").asText());
+        assertEquals("ok", reply.path("msg").asText());
+        return reply.path("result");
+    }
+
+    private JsonNode legacyRow(JsonNode rows, String field, String value) {
+        return StreamSupport.stream(rows.spliterator(), false)
+                .filter(row -> value.equals(row.path(field).asText())).findFirst().orElseThrow();
+    }
+
+    private void assertLegacyUnauthorized(JsonNode reply) {
+        assertEquals(403, reply.path("code").asInt());
+        assertEquals("", reply.path("result").path("data").textValue());
+    }
+
+    @Test
     void manualDeliveryComplaintEvidenceRepliesAndRefundAreDurable() throws Exception {
         UUID category =
                 jdbc.queryForObject(
@@ -770,6 +947,17 @@ class MerchantApiPostgresTest {
         assertEquals(2, detail.multiple());
         assertEquals(0, detail.skus().getFirst().cost().compareTo(new BigDecimal("4.50")));
         assertEquals(4, detail.maxQuantity());
+        String legacyPath = "/api/client/goods/v2/goods?goodsSN=" + no;
+        var legacy = legacyResult(legacyGet(legacyPath));
+        assertEquals(0, new BigDecimal("9").compareTo(new BigDecimal(legacy.path("goodsPrice").asText())));
+        assertEquals(4, legacy.path("goodsStock").asInt());
+        assertEquals(1, legacy.path("preUnitNum").asInt());
+        assertEquals(4, legacy.path("maxOrderNum").asInt());
+        jdbc.update("UPDATE supplier_product_mappings SET max_quantity=12 WHERE account_id=?", account);
+        var uncapped = legacyResult(legacyGet(legacyPath));
+        assertEquals(10, uncapped.path("goodsStock").asInt());
+        assertEquals(12, uncapped.path("maxOrderNum").asInt());
+        jdbc.update("UPDATE supplier_product_mappings SET max_quantity=4 WHERE account_id=?", account);
         var created =
                 client.createPurchase(
                         connection,

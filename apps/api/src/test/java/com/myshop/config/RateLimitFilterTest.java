@@ -143,6 +143,35 @@ class RateLimitFilterTest {
         assertEquals("系统维护中，请稍后访问", mapper.readTree(unavailable.getContentAsByteArray()).get("msg").textValue());
     }
 
+    @Test
+    void legacyReadsHaveAnIndependentBucketAndTheirOwnMaintenanceEnvelope() throws Exception {
+        var configs = mock(SiteConfigRepository.class);
+        var mapper = new ObjectMapper();
+        var rate = new RateLimitFilter(configs, mapper, new ClientIpResolver(""));
+        FilterChain next = (request, response) -> {};
+        for (int i = 0; i < 60; i++) {
+            assertEquals(200, invoke(rate, "GET", "/api/client/goods/v2/goods/list",
+                    "1.1.1.1", next).getStatus());
+        }
+        var limited = invoke(rate, "GET", "/api/client/goods/v2/goods", "1.1.1.1", next);
+        assertEquals(429, limited.getStatus());
+        assertEquals(403, mapper.readTree(limited.getContentAsByteArray()).path("code").asInt());
+        assertEquals("", mapper.readTree(limited.getContentAsByteArray()).path("result").path("data").asText());
+        assertEquals(200, invoke(rate, "POST", "/api/v3/goods/getList", "1.1.1.1", next).getStatus());
+        assertEquals(200, invoke(rate, "GET", "/api/products", "1.1.1.1", next).getStatus());
+
+        when(configs.findByConfigKey("maintenance_enabled")).thenReturn(Optional.of(config("true")));
+        var maintenance = new MaintenanceFilter(configs, mapper, mock(com.myshop.service.AuthCookieService.class),
+                mock(com.myshop.service.AuthSessionService.class));
+        var unavailable = new MockHttpServletResponse();
+        maintenance.doFilter(request("GET", "/api/client/account/v2/profile", "1.1.1.1"), unavailable, next);
+        assertEquals(503, unavailable.getStatus());
+        var body = mapper.readTree(unavailable.getContentAsByteArray());
+        assertEquals(403, body.path("code").asInt());
+        assertEquals("系统维护中，请稍后访问", body.path("msg").asText());
+        assertTrue(body.has("result"));
+    }
+
     private MockHttpServletRequest request(String method, String path, String publicIp) {
         MockHttpServletRequest request = new MockHttpServletRequest(method, path);
         request.setRequestURI(path);

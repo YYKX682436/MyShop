@@ -46,6 +46,12 @@ public class KayixinCatalog {
     public record Directory(
             long id, String name, String img, List<Directory> children, List<Object> brands) {}
 
+    public record Listing(long id, String name, String imageUrl, long categoryId, String categoryName) {}
+
+    public record CatalogDetail(
+            Map<String, Object> fields, long categoryId, String categoryName,
+            BigDecimal buyerPrice, long buyerStock) {}
+
     public List<Directory> directories() {
         var rows = categories.findByIsDeletedOrderBySortOrderAscIdAsc(0);
         Map<UUID, List<Directory>> children = new HashMap<>();
@@ -79,14 +85,17 @@ public class KayixinCatalog {
                    sort_weight,spec_id,spec_name,parent_product_no,spec_sort_order
             FROM open_api_catalog_variants
             """;
-    private static final String FROM_STANDARD = " FROM (" + STANDARD_GOODS + ") p WHERE true";
+    private static final String FROM_STANDARD = " FROM (" + STANDARD_GOODS + ") p";
     private static final String FROM_SPLIT =
             " FROM (" + STANDARD_GOODS + " WHERE NOT spec_enabled UNION ALL " + VARIANT_GOODS
-                    + ") p WHERE true";
+                    + ") p";
     private static final String FROM_BOTH =
             " FROM (" + STANDARD_GOODS + " UNION ALL " + VARIANT_GOODS + ") p WHERE p.product_no=?";
     private static final String SELECT =
             "SELECT id,product_no,goods_type,multiple,category_no,parent_no,spec_id";
+    private static final String STANDARD_ORDER = " ORDER BY p.sort_weight DESC,p.product_no";
+    private static final String SPLIT_ORDER =
+            " ORDER BY p.sort_weight DESC,p.parent_product_no,p.spec_sort_order,p.product_no";
 
     private List<Goods> rows(String sql, List<Object> args) {
         return jdbc.query(
@@ -103,6 +112,21 @@ public class KayixinCatalog {
                 args.toArray());
     }
 
+    public List<Listing> listingsBySpecification() {
+        return jdbc.query(
+                "SELECT p.product_no,p.title,p.spec_name,products.cover_url,p.category_no,c.name"
+                        + FROM_SPLIT
+                        + " JOIN products ON products.id=p.id"
+                        + " JOIN product_categories c ON c.category_no=p.category_no"
+                        + SPLIT_ORDER,
+                (row, n) -> new Listing(
+                        row.getLong(1),
+                        listingName(row.getString(2), row.getString(3)),
+                        imageUrl(row.getString(4)),
+                        row.getLong(5),
+                        row.getString(6)));
+    }
+
     public Object list(
             UUID user,
             boolean splitSpecs,
@@ -112,7 +136,8 @@ public class KayixinCatalog {
             String keyword,
             Long dir,
             boolean showDir) {
-        StringBuilder sql = new StringBuilder(splitSpecs ? FROM_SPLIT : FROM_STANDARD);
+        StringBuilder sql = new StringBuilder(splitSpecs ? FROM_SPLIT : FROM_STANDARD)
+                .append(" WHERE true");
         List<Object> args = new ArrayList<>();
         if (type != null) {
             sql.append(" AND p.goods_type=?");
@@ -142,11 +167,7 @@ public class KayixinCatalog {
         }
         long count = jdbc.queryForObject("SELECT count(*) " + sql, Long.class, args.toArray());
         args.add((long) (page - 1) * 50);
-        String order =
-                splitSpecs
-                        ? "p.sort_weight DESC,p.parent_product_no,p.spec_sort_order,p.product_no"
-                        : "p.sort_weight DESC,p.product_no";
-        var selected = rows(sql + " ORDER BY " + order + " LIMIT 50 OFFSET ?", args);
+        var selected = rows(sql + (splitSpecs ? SPLIT_ORDER : STANDARD_ORDER) + " LIMIT 50 OFFSET ?", args);
         boolean includeSpecs = selected.stream().anyMatch(g -> g.specId() != null);
         var summaries =
                 products.summaries(
@@ -176,7 +197,7 @@ public class KayixinCatalog {
         if (g.specId() != null && spec == null) throw bad("商品规格不存在");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("goodsId", g.number());
-        result.put("name", spec == null ? p.title() : p.title() + " - " + spec.name());
+        result.put("name", listingName(p.title(), spec == null ? null : spec.name()));
         result.put("faceValue", 0);
         result.put("salesPrice", unitPrice(spec == null ? p.price() : spec.price(), g.multiple()));
         result.put("goodsType", g.type());
@@ -189,18 +210,28 @@ public class KayixinCatalog {
         result.put("warrantyDays", 0);
         result.put("warrantyTime", 0);
         result.put("warrantyUnit", 0);
-        result.put(
-                "imgUrl",
-                p.coverUrl() == null || p.coverUrl().isBlank()
-                        ? ""
-                        : origin.resolve(p.coverUrl().replace(" ", "%20")).toASCIIString());
+        result.put("imgUrl", imageUrl(p.coverUrl()));
         if (showDir)
             result.put(
                     "dirIds", g.parent() == null ? List.of(g.dir()) : List.of(g.parent(), g.dir()));
         return result;
     }
 
-    public Object detail(UUID user, long number) {
+    private String listingName(String title, String variant) {
+        return variant == null ? title : title + " - " + variant;
+    }
+
+    private String imageUrl(String coverUrl) {
+        return coverUrl == null || coverUrl.isBlank()
+                ? ""
+                : origin.resolve(coverUrl.replace(" ", "%20")).toASCIIString();
+    }
+
+    public Map<String, Object> detail(UUID user, long number) {
+        return catalogDetail(user, number).fields();
+    }
+
+    public CatalogDetail catalogDetail(UUID user, long number) {
         var g =
                 rows(FROM_BOTH, List.of(number)).stream()
                         .findFirst().orElseThrow(() -> bad("商品不存在"));
@@ -302,7 +333,11 @@ public class KayixinCatalog {
                             details));
         }
         result.put("rechargeTemplates", fields.values().stream().map(this::template).toList());
-        return result;
+        BigDecimal buyerPrice = variant == null ? p.price() : variant.price();
+        Long available = variant == null ? p.stockAvailable() : variant.stockAvailable();
+        boolean unlimited = variant == null ? p.unlimited() : variant.unlimited();
+        long buyerStock = unlimited ? 999999 : Objects.requireNonNullElse(available, 0L);
+        return new CatalogDetail(result, g.dir(), Objects.toString(p.categoryName(), ""), buyerPrice, buyerStock);
     }
 
     private record PurchaseAlias(long productNo, UUID specId) {}

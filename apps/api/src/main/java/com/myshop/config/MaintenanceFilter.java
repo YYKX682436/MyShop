@@ -67,13 +67,19 @@ public class MaintenanceFilter implements Filter {
 
         if (cachedMaintenanceEnabled) {
             // Allow requests from authenticated administrators (full access during maintenance)
-            boolean openApi = path.startsWith("/api/v3/");
+            boolean legacyApi = com.myshop.openapi.legacy.LegacyKayixinWire
+                    .isReadRequest(httpRequest.getMethod(), path);
+            boolean openApi = path.startsWith("/api/v3/") || legacyApi;
             if (!openApi && isAdminRequest(httpRequest)) {
                 chain.doFilter(request, response);
                 return;
             }
 
             HttpServletResponse httpResponse = (HttpServletResponse) response;
+            if (legacyApi) {
+                com.myshop.openapi.legacy.LegacyKayixinWire.reject(httpResponse, 503, cachedMaintenanceMessage);
+                return;
+            }
             if (openApi) {
                 com.myshop.openapi.kayixin.KayixinWire.reject(httpResponse, 503, cachedMaintenanceMessage);
                 return;
