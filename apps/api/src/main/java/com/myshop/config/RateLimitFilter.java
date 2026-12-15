@@ -82,7 +82,7 @@ public class RateLimitFilter implements Filter {
         }
 
         boolean legacyApi = com.myshop.openapi.legacy.LegacyKayixinWire
-                .isReadRequest(method, path);
+                .isRequest(method, path);
         boolean openApi = path.startsWith("/api/v3/") || legacyApi;
         int capacity = openApi ? Math.max(60, cachedRateLimit) : cachedRateLimit;
         String bucketKey = legacyApi ? "legacy/" + clientIp : openApi ? "open/" + clientIp : clientIp;

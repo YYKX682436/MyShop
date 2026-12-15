@@ -67,7 +67,7 @@ public class SecurityConfig {
                         .requestMatchers("/payments/webhook/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/supplier-callback/**", "/v3/**").permitAll()
                         .requestMatchers(request -> com.myshop.openapi.legacy.LegacyKayixinWire
-                                .isReadRequest(request.getMethod(), request.getRequestURI())).permitAll()
+                                .isRequest(request.getMethod(), request.getRequestURI())).permitAll()
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/uploads/**").permitAll()
                         // Private after-sale evidence is authorized again by

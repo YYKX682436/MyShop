@@ -1,9 +1,11 @@
 package com.myshop.openapi.legacy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.myshop.openapi.MerchantCredentials;
+import com.myshop.openapi.MerchantOrders;
 import com.myshop.openapi.kayixin.KayixinCatalog;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,6 +19,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 public final class LegacyKayixinWire {
     static final String API_PREFIX = "/api";
@@ -25,15 +28,18 @@ public final class LegacyKayixinWire {
     static final String DETAIL = "/client/goods/v2/goods";
     static final String PROFILE = "/client/account/v2/profile";
 
+    static final String ORDER = "/client/goods/v2/order";
+
     private static final Set<String> READ_ROUTES = Set.of(
-            API_PREFIX + CATEGORIES, API_PREFIX + LIST, API_PREFIX + DETAIL, API_PREFIX + PROFILE);
+            API_PREFIX + CATEGORIES, API_PREFIX + LIST, API_PREFIX + DETAIL, API_PREFIX + PROFILE, API_PREFIX + ORDER);
     private static final ObjectMapper JSON = new ObjectMapper()
             .setPropertyNamingStrategy(PropertyNamingStrategies.LOWER_CAMEL_CASE);
 
     private LegacyKayixinWire() {}
 
-    public static boolean isReadRequest(String method, String requestUri) {
-        return "GET".equals(method) && requestUri != null && READ_ROUTES.contains(requestUri);
+    public static boolean isRequest(String method, String requestUri) {
+        return ("GET".equals(method) && requestUri != null && READ_ROUTES.contains(requestUri))
+                || ("POST".equals(method) && (API_PREFIX + ORDER).equals(requestUri));
     }
 
     public static void reject(HttpServletResponse response, int status, String message)
@@ -90,7 +96,7 @@ public final class LegacyKayixinWire {
         return Map.of("data", items, "total", items.size());
     }
 
-    static Object detail(KayixinCatalog.CatalogDetail detail) throws JsonProcessingException {
+    static JsonNode detail(KayixinCatalog.CatalogDetail detail) throws JsonProcessingException {
         var fields = JSON.valueToTree(detail.fields());
         var templates = JSON.createArrayNode();
         for (var field : fields.path("rechargeTemplates")) {
@@ -101,7 +107,10 @@ public final class LegacyKayixinWire {
                     .put("desc", field.path("placeholder").asText())
                     .put("required", field.path("required").asInt() == 1);
         }
-        return JSON.createObjectNode()
+        int minimum = fields.path("minQuantity").asInt();
+        boolean closed = fields.path("skuType").asInt() == 1
+                || detail.buyerStock() < minimum || fields.path("maxQuantity").asInt() < minimum;
+        var result = JSON.createObjectNode()
                 .put("goodsSN", fields.path("goodsId").asLong())
                 .put("goodsId", fields.path("goodsId").asLong())
                 .put("goodsName", fields.path("name").asText())
@@ -109,7 +118,7 @@ public final class LegacyKayixinWire {
                 .put("goodsUnit", "件")
                 .put("goodsDesc", fields.path("goodsDescribe").asText())
                 .put("goodsDetail", fields.path("goodsDetail").asText())
-                .put("minOrderNum", fields.path("minQuantity").asInt())
+                .put("minOrderNum", minimum)
                 .put("maxOrderNum", fields.path("maxQuantity").asInt())
                 .put("goodsPrice", detail.buyerPrice().toPlainString())
                 .put("goodsStock", detail.buyerStock())
@@ -120,7 +129,29 @@ public final class LegacyKayixinWire {
                 .put("canRepeat", fields.path("isRepeat").asInt())
                 .put("categoryId", detail.categoryId())
                 .put("categoryName", detail.categoryName())
-                .put("isClose", fields.path("skuType").asInt() == 1 ? 1 : 2);
+                .put("isClose", closed);
+        result.set("paramsTemplate", templates);
+        return result;
+    }
+
+    static Object order(MerchantOrders.Detail detail) {
+        int state = switch (detail.state()) {
+            case "PENDING" -> 0;
+            case "PAID" -> detail.processing() ? 2 : 1;
+            case "DELIVERED" -> 4;
+            case "AFTER_SALE" -> 5;
+            case "EXPIRED" -> 6;
+            case "REFUNDED" -> 7;
+            default -> throw MerchantCredentials.bad("未知订单状态");
+        };
+        String cards = detail.cards().stream()
+                .filter(card -> card.state() != 2)
+                .map(card -> (card.number() + " " + card.password()).strip())
+                .collect(Collectors.joining(","));
+        return Map.of("orderSN", detail.orderNumber(), "orderState", state,
+                "cardNumber", cards, "number", detail.count(), "orderMoney", detail.money(),
+                "startNum", detail.startCount(), "currentNum", detail.nowCount(),
+                "finishTotal", detail.delivered() ? detail.count() : 0);
     }
 
     static Object profile(String appId, MerchantCredentials.Merchant merchant) {

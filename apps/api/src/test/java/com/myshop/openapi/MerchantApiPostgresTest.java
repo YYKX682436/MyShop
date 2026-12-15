@@ -717,6 +717,86 @@ class MerchantApiPostgresTest {
         assertNotNull(client.account(connection));
     }
 
+    private static final String LEGACY_ORDER = "/api/client/goods/v2/order";
+
+    private JsonNode legacyPost(String body, long time, String secret) throws Exception {
+        var request = legacyRequest(LEGACY_ORDER, LEGACY_ORDER, time, secret)
+                .header("Content-Type", "application/json; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode());
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        return json.readTree(response.body());
+    }
+
+    @Test
+    void legacyStockOrderAndLookupShareOneSale() throws Exception {
+        UUID category = jdbc.queryForObject("insert into product_categories(name) values (?) returning id",
+                UUID.class, "legacy-" + UUID.randomUUID());
+        UUID product = jdbc.queryForObject("""
+                insert into products(title,category_id,retail_price,cost_price,spec_enabled)
+                values ('抖音',?,20,2,true) returning id
+                """, UUID.class, category);
+        var year = catalogSpec(product, "年卡", "20", 2, true);
+        jdbc.update("insert into user_secret_prices(user_id,product_id,spec_id,price) values (?,?,?,12)",
+                user, product, year.id());
+        String path = "/api/client/goods/v2/goods?goodsSN=" + year.alias();
+        JsonNode before = legacyResult(legacyGet(path));
+        assertEquals(2, before.path("goodsStock").asInt());
+        assertTrue(before.path("isClose").isBoolean());
+        assertFalse(before.path("isClose").asBoolean());
+        assertTrue(before.path("paramsTemplate").isArray());
+
+        long time = Clock.systemUTC().instant().getEpochSecond();
+        String body = """
+                {"goodsSN":"%s","number":"1","buyNotify":-1,"params":[],"outOrderSN":"shop-001"}
+                """.formatted(year.alias());
+        String key = connection.secret();
+        assertLegacyUnauthorized(legacyPost(body, time, "invalid"));
+        assertLegacyUnauthorized(legacyPost(body, time - 400, key));
+        assertEquals(400, legacyPost("", time, key).path("code").asInt());
+        assertEquals(400, legacyPost("{}", time, key).path("code").asInt());
+        assertEquals(400, legacyPost(body.replace("shop-001", "price-limit").replace("[]", "[],\"safePrice\":11"),
+                time, key).path("code").asInt());
+        assertEquals(400, legacyPost(body.replace("\"1\"", "\"0\""),
+                time, key).path("code").asInt());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> legacyPost(body, time, key));
+            var second = pool.submit(() -> legacyPost(body, time, key));
+            var sale = legacyResult(first.get());
+            assertEquals(sale, legacyResult(second.get()));
+            assertEquals(4, sale.path("orderState").asInt());
+            assertTrue(sale.path("cardNumber").asText().matches("年卡-[01] test-pin"));
+            assertEquals(sale, legacyResult(legacyPost(body, time + 1, key)));
+            String lookup = LEGACY_ORDER + "?orderSN=" + sale.path("orderSN").asText();
+            assertEquals(sale, legacyResult(legacyGet(lookup)));
+            var original = connection;
+            try {
+                connection = enable(member());
+                assertEquals(400, legacyGet(lookup).path("code").asInt());
+            } finally {
+                connection = original;
+            }
+        }
+        assertEquals(400, legacyPost(body.replace("shop-001", "shop-002"), time, key).path("code").asInt());
+        assertEquals(400, legacyPost(body.replace("\"1\"", "\"2\""), time + 2, key).path("code").asInt());
+        assertEquals(1, legacyResult(legacyGet(path)).path("goodsStock").asInt());
+        assertEquals(0, new BigDecimal("88").compareTo(client.account(connection).balance()));
+
+        String anonymous = """
+                {"goodsSN":%s,"number":1,"params":[{"alias":"","value":null}],"buyNotify":-1}
+                """.formatted(year.alias());
+        var last = legacyResult(legacyPost(anonymous, time + 3, key));
+        assertEquals(last, legacyResult(legacyPost(anonymous, time + 3, key)));
+        assertTrue(legacyPost(anonymous, time + 295, key).path("msg").asText().contains("相同订单"));
+        JsonNode after = legacyResult(legacyGet(path));
+        assertEquals(0, after.path("goodsStock").asInt());
+        assertTrue(after.path("isClose").asBoolean());
+        assertEquals(400, legacyPost(body.replace("shop-001", "shop-003"), time + 4, key).path("code").asInt());
+        assertEquals(0, new BigDecimal("76").compareTo(client.account(connection).balance()));
+        assertEquals(2, jdbc.queryForObject("select count(*) from orders where user_id=?", Integer.class, user));
+    }
+
     @Test
     void legacySignatureDoesNotGrantAccessToOtherPathsOrMethods() throws Exception {
         String order = "/api/client/goods/v2/order";
@@ -725,7 +805,7 @@ class MerchantApiPostgresTest {
         long now = Clock.systemUTC().instant().getEpochSecond();
         var http = HttpClient.newHttpClient();
         var requests = List.of(
-                legacyRequest(order, order, now, connection.secret()).POST(HttpRequest.BodyPublishers.noBody()),
+                legacyRequest(order, order, now, connection.secret()).PUT(HttpRequest.BodyPublishers.noBody()),
                 legacyRequest(admin, admin, now, connection.secret()).GET(),
                 legacyRequest(listing, listing, now, connection.secret()).POST(HttpRequest.BodyPublishers.noBody()));
         for (var request : requests) {

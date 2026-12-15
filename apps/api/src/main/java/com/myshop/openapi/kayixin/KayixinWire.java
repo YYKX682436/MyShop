@@ -35,7 +35,7 @@ public final class KayixinWire {
                             DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                             DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
-    static JsonNode readBody(byte[] raw) throws com.fasterxml.jackson.core.JsonProcessingException {
+    public static JsonNode readBody(byte[] raw) throws com.fasterxml.jackson.core.JsonProcessingException {
         if (raw.length == 0) return JSON.createObjectNode();
         try {
             String text =
