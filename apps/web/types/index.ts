@@ -577,6 +577,7 @@ export interface AdminPaymentChannel {
   channel_name: string
   provider_type: ProviderType
   payment_type: string
+  payment_types?: string[]
   config_data?: PaymentChannelConfig | null
   payment_hint?: string | null
   badge_text?: string | null

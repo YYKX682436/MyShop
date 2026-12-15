@@ -49,8 +49,14 @@ public class AdminPaymentChannelServiceImpl implements AdminPaymentChannelServic
 
     @Override
     public List<AdminPaymentChannelResponse> listChannels() {
-        return paymentChannelRepository.findByIsDeletedOrderBySortOrderAsc(0).stream()
-                .map(this::toResponse)
+        var groups = paymentChannelRepository.findByIsDeletedOrderBySortOrderAsc(0).stream()
+                .collect(Collectors.groupingBy(c -> c.getMethodGroupId() == null ? c.getId() : c.getMethodGroupId(),
+                        LinkedHashMap::new, Collectors.toList()));
+        groups.values().stream().filter(group -> group.size() > 1)
+                .forEach(group -> group.sort(java.util.Comparator.comparing(PaymentChannel::getCreatedAt)
+                        .thenComparing(PaymentChannel::getId)));
+        return groups.values().stream()
+                .map(group -> toResponse(group.get(0), group.stream().map(PaymentChannel::getPaymentType).toList()))
                 .toList();
     }
 
@@ -58,7 +64,8 @@ public class AdminPaymentChannelServiceImpl implements AdminPaymentChannelServic
     @Transactional
     public void createChannel(Map<String, Object> req) {
         PaymentProvider provider = providerForRequest(req.get("provider_type"), null);
-        String paymentType = normalizePaymentType(req.get("payment_type"), provider, true);
+        List<String> types = requestedTypes(req, provider, List.of());
+        String paymentType = types.get(0);
         String channelCode = nextGeneratedChannelCode(paymentType);
 
         PaymentChannel channel = new PaymentChannel();
@@ -72,7 +79,48 @@ public class AdminPaymentChannelServiceImpl implements AdminPaymentChannelServic
         channel.setBadgeText(optionalText(req.get("badge_text"), BADGE_TEXT_MAX_LENGTH, "标签"));
         channel.setEnabled(booleanValue(req.get("is_enabled"), true));
         channel.setSortOrder(integerValue(req.get("sort_order"), 0));
-        paymentChannelRepository.save(channel);
+        saveMethods(channel, types, List.of(channel));
+    }
+
+    private List<String> requestedTypes(Map<String, Object> req, PaymentProvider provider, List<String> previous) {
+        Object raw = req.getOrDefault("payment_types", req.containsKey("payment_type")
+                ? java.util.Collections.singletonList(req.get("payment_type")) : previous);
+        if (!(raw instanceof List<?> values) || values.isEmpty() || values.size() > 2)
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择支付方式");
+        return values.stream().map(value -> normalizePaymentType(value, provider, true)).distinct().toList();
+    }
+
+    private List<PaymentChannel> members(PaymentChannel channel) {
+        return channel.getMethodGroupId() == null ? List.of(channel)
+                : paymentChannelRepository.findByMethodGroupIdAndIsDeleted(channel.getMethodGroupId(), 0);
+    }
+
+    // Keep a distinct, stable checkout code per method. Existing payment attempts use their own snapshots.
+    private void saveMethods(PaymentChannel source, List<String> types, List<PaymentChannel> existing) {
+        UUID group = types.size() == 1 ? null : source.getMethodGroupId() == null
+                ? UUID.randomUUID() : source.getMethodGroupId();
+        for (var row : existing) {
+            if (!types.contains(row.getPaymentType())) row.setIsDeleted(1);
+        }
+        for (String type : types) {
+            PaymentChannel row = existing.stream().filter(c -> type.equals(c.getPaymentType())).findFirst()
+                    .orElseGet(() -> {
+                        var added = new PaymentChannel();
+                        added.setChannelCode(nextGeneratedChannelCode(type));
+                        added.setPaymentType(type);
+                        return added;
+                    });
+            row.setMethodGroupId(group);
+            row.setProviderType(source.getProviderType());
+            row.setConfigData(source.getConfigData());
+            row.setPaymentHint(source.getPaymentHint());
+            row.setBadgeText(source.getBadgeText());
+            row.setSortOrder(source.getSortOrder());
+            row.setEnabled(source.isEnabled());
+            row.setChannelName(source.getChannelName().equals(defaultChannelName(source.getPaymentType()))
+                    ? defaultChannelName(type) : source.getChannelName());
+            paymentChannelRepository.save(row);
+        }
     }
 
     @Override
@@ -96,12 +144,10 @@ public class AdminPaymentChannelServiceImpl implements AdminPaymentChannelServic
         PaymentProvider provider = providerForRequest(
                 req.containsKey("provider_type") ? req.get("provider_type") : oldProviderType,
                 oldProviderType);
-        String paymentType = oldPaymentType;
-        if (req.containsKey("payment_type") || req.containsKey("provider_type")) {
-            Object requestedType = req.containsKey("payment_type")
-                    ? req.get("payment_type") : oldPaymentType;
-            paymentType = normalizePaymentType(requestedType, provider, true);
-        }
+        var existing = members(channel);
+        var types = requestedTypes(req, provider, existing.stream().map(PaymentChannel::getPaymentType).toList());
+        String paymentType = existing.size() == 1 && types.size() == 1 && !req.containsKey("payment_types")
+                ? types.get(0) : oldPaymentType;
 
         String configData = oldConfigData;
         if (req.containsKey("config_data") || req.containsKey("provider_type")) {
@@ -131,7 +177,7 @@ public class AdminPaymentChannelServiceImpl implements AdminPaymentChannelServic
         if (req.containsKey("sort_order")) {
             channel.setSortOrder(integerValue(req.get("sort_order"), channel.getSortOrder()));
         }
-        paymentChannelRepository.save(channel);
+        saveMethods(channel, types, existing);
     }
 
     @Override
@@ -140,17 +186,19 @@ public class AdminPaymentChannelServiceImpl implements AdminPaymentChannelServic
         PaymentChannel channel = paymentChannelRepository.findById(id)
                 .filter(value -> value.getIsDeleted() == 0)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "支付渠道不存在"));
-        channel.setIsDeleted(1);
-        paymentChannelRepository.save(channel);
+        for (var member : members(channel)) {
+            member.setIsDeleted(1);
+            paymentChannelRepository.save(member);
+        }
     }
 
-    private AdminPaymentChannelResponse toResponse(PaymentChannel channel) {
+    private AdminPaymentChannelResponse toResponse(PaymentChannel channel, List<String> types) {
         return new AdminPaymentChannelResponse(
                 channel.getId(),
                 channel.getChannelCode(),
                 channel.getChannelName(),
                 channel.getProviderType(),
-                channel.getPaymentType(),
+                channel.getPaymentType(), types,
                 maskSensitiveConfigData(deserializeConfigData(channel.getConfigData()),
                         provider(channel.getProviderType())),
                 channel.getPaymentHint(),

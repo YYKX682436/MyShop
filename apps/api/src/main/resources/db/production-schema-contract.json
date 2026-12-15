@@ -1,8 +1,9 @@
 {
   "version": 1,
-  "migration_count": 80,
-  "latest_migration_version": "80",
+  "migration_count": 81,
+  "latest_migration_version": "81",
   "tables": {
+    "payment_channels": ["id", "method_group_id"],
     "product_categories": ["id", "category_no"],
     "open_api_credentials": ["user_id", "app_id", "encrypted_secret", "secret_suffix", "enabled", "ip_whitelist", "split_specs"],
     "open_api_orders": ["user_id", "outer_number", "order_id", "order_no", "fingerprint", "notify_url"],

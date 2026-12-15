@@ -17,6 +17,8 @@ public class PaymentChannel extends BaseEntity {
     @Column(nullable = false)
     private String channelCode;
 
+    private java.util.UUID methodGroupId;
+
     @Column(nullable = false)
     private String channelName;
 

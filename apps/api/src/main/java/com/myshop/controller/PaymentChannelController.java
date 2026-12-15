@@ -34,10 +34,15 @@ public class PaymentChannelController {
     }
 
     private PublicPaymentChannelResponse toPublicResponse(PaymentChannel channel) {
+        String name = channel.getChannelName();
+        if (channel.getMethodGroupId() != null) {
+            String method = "wxpay".equals(channel.getPaymentType()) ? "微信支付" : "支付宝";
+            if (!method.equals(name)) name = method + " · " + name;
+        }
         return new PublicPaymentChannelResponse(
                 channel.getId(),
                 channel.getChannelCode(),
-                channel.getChannelName(),
+                name,
                 channel.getPaymentHint(),
                 channel.getBadgeText(),
                 channel.getPaymentType());

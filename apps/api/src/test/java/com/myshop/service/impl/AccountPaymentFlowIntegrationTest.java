@@ -67,6 +67,8 @@ class AccountPaymentFlowIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired UserAccountService accounts;
+    @Autowired com.myshop.service.AdminPaymentChannelService adminChannels;
+    @Autowired com.myshop.controller.PaymentChannelController storefrontChannels;
     @Autowired WebApplicationContext webContext;
     @Autowired ObjectMapper objectMapper;
     @Autowired PaymentConfirmationTransactionService confirmations;
@@ -141,6 +143,32 @@ class AccountPaymentFlowIntegrationTest {
         for (UUID levelId : levelIds) jdbc.update("DELETE FROM user_levels WHERE id = ?", levelId);
         userIds.clear(); levelIds.clear(); siteIds.clear(); accountTransactionIds.clear();
         productIds.clear(); specIds.clear(); categoryIds.clear(); channelCodes.clear();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void multiMethodChannelKeepsExistingCodeAndSharesSettings() {
+        String original = paymentChannel("methods");
+        var channel = adminChannels.listChannels().stream()
+                .filter(c -> original.equals(c.channelCode())).findFirst().orElseThrow();
+        var both = List.of("alipay", "wxpay");
+        adminChannels.updateChannel(channel.id(), Map.of("payment_types", both, "config_data", channel.configData()));
+        var group = adminChannels.listChannels().stream()
+                .filter(c -> c.paymentTypes().containsAll(both)).findFirst().orElseThrow();
+        var methods = storefrontChannels.listEnabledChannels().getData();
+        assertTrue(methods.stream().anyMatch(c -> original.equals(c.channelCode()) && "alipay".equals(c.type())));
+        var wechat = methods.stream().filter(c -> "wxpay".equals(c.type())).findFirst().orElseThrow();
+        assertNotEquals(original, wechat.channelCode());
+        assertEquals(1, scalar("SELECT count(distinct config_data) FROM payment_channels WHERE channel_code IN (?, ?)",
+                Integer.class, original, wechat.channelCode()));
+        adminChannels.updateChannel(group.id(), Map.of("is_enabled", false));
+        assertTrue(storefrontChannels.listEnabledChannels().getData().stream()
+                .noneMatch(c -> original.equals(c.channelCode()) || wechat.channelCode().equals(c.channelCode())));
+        adminChannels.updateChannel(group.id(), Map.of("payment_types", List.of("wxpay"), "is_enabled", true));
+        assertTrue(storefrontChannels.listEnabledChannels().getData().stream()
+                .anyMatch(c -> wechat.channelCode().equals(c.channelCode())));
+        assertTrue(storefrontChannels.listEnabledChannels().getData().stream()
+                .noneMatch(c -> original.equals(c.channelCode())));
     }
 
     @Test

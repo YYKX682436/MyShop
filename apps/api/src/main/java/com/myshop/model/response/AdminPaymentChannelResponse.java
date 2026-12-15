@@ -17,6 +17,7 @@ public record AdminPaymentChannelResponse(
         String channelName,
         String providerType,
         String paymentType,
+        java.util.List<String> paymentTypes,
         Map<String, Object> configData,
         String paymentHint,
         String badgeText,

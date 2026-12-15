@@ -1114,9 +1114,9 @@ export const adminUserApi = {
 export const adminPaymentApi = {
   getList: () =>
     request<AdminPaymentChannel[]>("/admin/payment-channels"),
-  create: (data: { channel_name?: string; provider_type?: string; payment_type: string; config_data?: Record<string, unknown>; payment_hint?: string | null; badge_text?: string | null; is_enabled?: boolean; sort_order?: number }) =>
+  create: (data: { channel_name?: string; provider_type?: string; payment_types: string[]; config_data?: Record<string, unknown>; payment_hint?: string | null; badge_text?: string | null; is_enabled?: boolean; sort_order?: number }) =>
     request<null>("/admin/payment-channels", { method: "POST", body: JSON.stringify(data) }),
-  update: (id: string, data: Partial<{ channel_code: string; channel_name: string; provider_type: string; payment_type: string; config_data: Record<string, unknown>; payment_hint: string | null; badge_text: string | null; is_enabled: boolean; sort_order: number }>) =>
+  update: (id: string, data: Partial<{ channel_code: string; channel_name: string; provider_type: string; payment_type: string; payment_types: string[]; config_data: Record<string, unknown>; payment_hint: string | null; badge_text: string | null; is_enabled: boolean; sort_order: number }>) =>
     request<null>(`/admin/payment-channels/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   delete: (id: string) =>
     request<null>(`/admin/payment-channels/${id}`, { method: "DELETE" }),

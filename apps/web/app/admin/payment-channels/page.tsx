@@ -26,7 +26,7 @@ import type { AdminPaymentChannel, PaymentProviderConfigField, PaymentProviderMe
 interface ChannelForm {
   channel_name: string
   provider_type: string
-  payment_type: string
+  payment_types: string[]
   payment_hint: string
   badge_text: string
   is_enabled: boolean
@@ -36,7 +36,7 @@ interface ChannelForm {
 const EMPTY_FORM: ChannelForm = {
   channel_name: "",
   provider_type: "",
-  payment_type: "",
+  payment_types: [],
   payment_hint: "",
   badge_text: "",
   is_enabled: true,
@@ -119,8 +119,7 @@ export default function AdminPaymentChannelsPage() {
     setForm({
       ...EMPTY_FORM,
       provider_type: provider?.provider_id || "",
-      payment_type: paymentType,
-      channel_name: paymentType ? defaultChannelName(paymentType) : "",
+      payment_types: paymentType ? [paymentType] : [],
     })
     setConfig({})
     setDialogOpen(true)
@@ -129,9 +128,9 @@ export default function AdminPaymentChannelsPage() {
   const openEdit = (channel: AdminPaymentChannel) => {
     setEditingId(channel.id)
     setForm({
-      channel_name: channel.channel_name,
+      channel_name: channel.channel_name === defaultChannelName(channel.payment_type) ? "" : channel.channel_name,
       provider_type: channel.provider_type,
-      payment_type: channel.payment_type,
+      payment_types: channel.payment_types ?? [channel.payment_type],
       payment_hint: channel.payment_hint || "",
       badge_text: channel.badge_text || "",
       is_enabled: channel.is_enabled,
@@ -147,19 +146,17 @@ export default function AdminPaymentChannelsPage() {
     setForm((current) => ({
       ...current,
       provider_type: providerId,
-      payment_type: supportedPaymentTypes(provider).includes(current.payment_type)
-        ? current.payment_type : paymentType,
-      channel_name: current.channel_name || defaultChannelName(paymentType),
+      payment_types: paymentType ? [paymentType] : [],
     }))
     setConfig({})
   }
 
-  const selectPaymentType = (paymentType: string) => {
-    setForm((current) => ({
+  const toggleMethod = (type: string) => {
+    setForm(current => ({
       ...current,
-      payment_type: paymentType,
-      channel_name: !current.channel_name.trim() || current.channel_name.trim() === defaultChannelName(current.payment_type)
-        ? defaultChannelName(paymentType) : current.channel_name,
+      payment_types: current.payment_types.includes(type)
+        ? current.payment_types.filter(method => method !== type)
+        : [...current.payment_types, type],
     }))
   }
 
@@ -169,16 +166,16 @@ export default function AdminPaymentChannelsPage() {
   }
 
   const save = async () => {
-    if (!form.payment_type || (providers.length > 1 && !form.provider_type)) {
-      toast.error(`${t("admin.paymentTypeRequired")} · ${t("admin.paymentProviderRequired")}`)
+    if (!form.payment_types.length || (providers.length > 1 && !form.provider_type)) {
+      toast.error(t(!form.payment_types.length ? "admin.paymentTypeRequired" : "admin.paymentProviderRequired"))
       return
     }
     setSaving(true)
     try {
       const data = {
-        channel_name: form.channel_name.trim() || undefined,
+        channel_name: form.channel_name.trim(),
         provider_type: form.provider_type || undefined,
-        payment_type: form.payment_type,
+        payment_types: form.payment_types,
         config_data: config,
         payment_hint: form.payment_hint.trim() || null,
         badge_text: form.badge_text.trim() || null,
@@ -247,8 +244,8 @@ export default function AdminPaymentChannelsPage() {
       {loading && <div className="h-24 animate-pulse rounded-card border border-border-subtle bg-surface-muted" role="status" aria-label={t("common.loading")} />}
       {!loading && error && <div className="flex flex-col items-center gap-3 rounded-card border border-destructive/30 bg-destructive/5 px-4 py-12 text-center text-sm text-destructive"><span>{t("admin.loadPaymentFailed")}</span><Button type="button" variant="outline" onClick={() => void load()}>{t("common.retry")}</Button></div>}
       {!loading && (!error || channels.length > 0) && <div className="grid gap-4 lg:grid-cols-2">
-        {channels.map((channel) => <SettingsSection key={channel.id} title={channel.channel_name} description={`${channel.channel_code} · ${channel.provider_type} · ${channel.payment_type}`} className={!channel.is_enabled ? "opacity-65" : undefined}>
-          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><PaymentIcon method={channel.payment_type} className="h-5 w-5" /><StatusBadge label={channel.is_enabled ? t("admin.channelEnabled") : t("admin.channelDisabled")} tone={channel.is_enabled ? "success" : "neutral"} />{channel.badge_text && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">{channel.badge_text}</span>}</div><Switch checked={channel.is_enabled} onCheckedChange={(checked) => void toggle(channel, checked)} aria-label={channel.is_enabled ? t("admin.channelDisabled") : t("admin.channelEnabled")} /></div>
+        {channels.map((channel) => <SettingsSection key={channel.id} title={channel.channel_name === defaultChannelName(channel.payment_type) ? (channel.payment_types ?? [channel.payment_type]).map(defaultChannelName).join(" / ") : channel.channel_name} description={`${channel.channel_code} · ${channel.provider_type}`} className={!channel.is_enabled ? "opacity-65" : undefined}>
+          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2">{(channel.payment_types ?? [channel.payment_type]).map(type => <PaymentIcon key={type} method={type} className="size-5" />)}<StatusBadge label={channel.is_enabled ? t("admin.channelEnabled") : t("admin.channelDisabled")} tone={channel.is_enabled ? "success" : "neutral"} />{channel.badge_text && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">{channel.badge_text}</span>}</div><Switch checked={channel.is_enabled} onCheckedChange={(checked) => void toggle(channel, checked)} aria-label={channel.is_enabled ? t("admin.channelDisabled") : t("admin.channelEnabled")} /></div>
           {channel.payment_hint && <p className="mt-3 text-sm text-muted-foreground">{channel.payment_hint}</p>}
           <div className="mt-4 flex items-center justify-between rounded-control border border-border-subtle bg-surface-muted px-3 py-2 text-xs text-muted-foreground"><span>{t("admin.channelOrder").replace("{order}", String(channel.sort_order))}</span><span>{t("admin.channelCodeAuto")}</span></div>
           <div className="mt-4 flex justify-end gap-2"><Button type="button" variant="outline" size="sm" onClick={() => openEdit(channel)}><Edit className="h-3.5 w-3.5" aria-hidden="true" />{t("admin.edit")}</Button><Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteTarget(channel)}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />{t("admin.delete")}</Button></div>
@@ -263,14 +260,25 @@ export default function AdminPaymentChannelsPage() {
             <SettingsSection title={t("admin.paymentCoreSettings")} description={t("admin.paymentCoreSettingsHint")} className="max-w-none">
               <div className="grid gap-4 sm:grid-cols-2">
                 {providers.length > 1 ? <label className="flex flex-col gap-1.5 text-sm"><span className="font-medium">{t("admin.paymentProviderRequired")}</span><select value={form.provider_type} onChange={(event) => selectProvider(event.target.value)} className="h-10 rounded-control border border-input bg-surface px-3 text-foreground"><option value="">{t("admin.choose")}</option>{providers.map((provider) => <option key={provider.provider_id} value={provider.provider_id}>{provider.display_name}</option>)}</select></label> : <div className="flex flex-col gap-1.5 text-sm"><span className="font-medium">{t("admin.paymentProvider")}</span><div className="flex h-10 items-center rounded-control border border-border-subtle bg-surface-muted px-3 text-foreground">{currentProvider?.display_name || "易支付兼容协议"}</div><p className="text-xs text-muted-foreground">{t("admin.paymentProviderAuto")}</p></div>}
-                <label className="flex flex-col gap-1.5 text-sm"><span className="font-medium">{t("admin.paymentTypeRequired")}</span><select value={form.payment_type} onChange={(event) => selectPaymentType(event.target.value)} className="h-10 rounded-control border border-input bg-surface px-3 text-foreground"><option value="">{t("admin.choose")}</option>{supportedPaymentTypes(currentProvider).map((type) => <option key={type} value={type}>{type === "alipay" ? t("payment.alipay") : t("payment.wechat")}</option>)}</select></label>
+                <fieldset className="min-w-0 text-sm">
+                  <legend className="mb-1.5 font-medium">{t("admin.paymentTypeRequired")}</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {supportedPaymentTypes(currentProvider).map(type => (
+                      <label key={type} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-control border border-input px-3 has-checked:border-primary has-checked:bg-primary/5">
+                        <input type="checkbox" className="size-4 accent-primary" checked={form.payment_types.includes(type)} onChange={() => toggleMethod(type)} />
+                        <PaymentIcon method={type} className="size-4" />
+                        {type === "alipay" ? t("payment.alipay") : t("payment.wechat")}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
               </div>
               {currentProvider && <SettingsSection title={currentProvider.display_name} className="mt-4 max-w-none"><div className="grid gap-4 sm:grid-cols-2">{currentProvider.config_schema.map(renderProviderField)}</div></SettingsSection>}
             </SettingsSection>
 
             <SettingsSection title={t("admin.paymentDisplaySettings")} description={t("admin.paymentDisplaySettingsHint")} className="max-w-none">
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex flex-col gap-1.5 text-sm sm:col-span-2"><span className="font-medium">{t("admin.channelNameOptional")}</span><Input value={form.channel_name} onChange={(event) => setForm((current) => ({ ...current, channel_name: event.target.value }))} placeholder={form.payment_type ? defaultChannelName(form.payment_type) : undefined} /><span className="text-xs text-muted-foreground">{t("admin.channelNameAutoHint")}</span></label>
+                <label className="flex flex-col gap-1.5 text-sm sm:col-span-2"><span className="font-medium">{t("admin.channelNameOptional")}</span><Input value={form.channel_name} onChange={(event) => setForm((current) => ({ ...current, channel_name: event.target.value }))} placeholder={form.payment_types.map(defaultChannelName).join(" / ")} /><span className="text-xs text-muted-foreground">{t("admin.channelNameAutoHint")}</span></label>
                 <label className="flex flex-col gap-1.5 text-sm sm:col-span-2"><span className="font-medium">{t("admin.paymentHint")}</span><Input value={form.payment_hint} maxLength={160} onChange={(event) => setForm((current) => ({ ...current, payment_hint: event.target.value }))} placeholder={t("admin.paymentHintPlaceholder")} /><span className="text-xs text-muted-foreground">{t("admin.paymentHintHint")}</span></label>
                 <label className="flex flex-col gap-1.5 text-sm"><span className="font-medium">{t("admin.badgeText")}</span><Input value={form.badge_text} maxLength={16} onChange={(event) => setForm((current) => ({ ...current, badge_text: event.target.value }))} placeholder={t("admin.badgeTextPlaceholder")} /><span className="text-xs text-muted-foreground">{t("admin.badgeTextHint")}</span></label>
                 <label className="flex flex-col gap-1.5 text-sm"><span className="font-medium">{t("admin.sortOrderLabel")}</span><Input type="number" min={0} value={form.sort_order} onChange={(event) => setForm((current) => ({ ...current, sort_order: event.target.value }))} /></label>
