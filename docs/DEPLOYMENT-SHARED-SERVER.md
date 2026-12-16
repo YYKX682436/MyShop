@@ -5,7 +5,6 @@
 | Setting | Production value |
 | --- | --- |
 | Public URL | `https://mc.mc520.top` |
-| Server | `server.example.invalid` |
 | Compose project | `myshop-friend-prod` |
 | Runtime directory | `/opt/myshop-friend/runtime` |
 | Private environment file | `/etc/myshop-friend/myshop.env` |
@@ -82,6 +81,9 @@ repository. The manual forward-recovery procedure above is reserved for a
 failed migration and requires its separately verified manifest and bundle.
 The existing private configuration keeps `PUBLIC_SITE_URL=https://mc.mc520.top`
 and the confirmed loopback port. Do not copy secrets into the repository or logs.
+If optional Runner direct transfer is enabled, the `production-upload` GitHub
+environment supplies `MYSHOP_UPLOAD_TARGET` (`user@host`) and
+`MYSHOP_UPLOAD_PORT` as secrets, alongside the SSH key and known-hosts secrets.
 
 The existing production stack is independent of the friend's other sites and
 services. Do not run `scripts/bootstrap-greenfield.sh`, modify global

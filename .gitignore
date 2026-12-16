@@ -31,9 +31,8 @@ dist/
 target/
 /apps/api/bin/
 test-uploads/
-.env
-.env.local
-.env.*.local
+.env*
+!.env.example
 *.tsbuildinfo
 __pycache__/
 *.pyc

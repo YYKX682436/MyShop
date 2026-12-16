@@ -142,5 +142,53 @@ else:
         self.assertNotIn("docker push", workflow)
 
 
+class RunnerTransferTests(unittest.TestCase):
+    def test_private_endpoint_preserves_upload_and_rejects_invalid_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            archive = root / "archive"
+            archive.mkdir()
+            for service in ("api", "web"):
+                (archive / f"{service}.tar").write_text("image")
+                (archive / f"{service}.record.json").write_text("{}")
+            fake_timeout = bin_dir / "timeout"
+            fake_timeout.write_text("""#!/usr/bin/env python3
+import json, os, shlex, sys
+from pathlib import Path
+args = sys.argv[1:]
+ssh = shlex.split(args[args.index('-e') + 1])
+key = Path(ssh[ssh.index('-i') + 1])
+hosts = Path(next(x.split('=', 1)[1] for x in ssh if x.startswith('UserKnownHostsFile=')))
+assert key.read_text().strip() == 'synthetic-key' and key.stat().st_mode & 0o777 == 0o600
+assert hosts.read_text().strip() == 'synthetic-host' and hosts.stat().st_mode & 0o777 == 0o600
+Path(os.environ['FAKE_CALL']).write_text(json.dumps({'args': args, 'ssh': ssh, 'key': str(key)}))
+""", encoding="utf-8")
+            fake_timeout.chmod(0o755)
+            call = root / "call.json"
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CALL": str(call),
+                   "UPLOAD_KEY": "synthetic-key", "UPLOAD_KNOWN_HOSTS": "synthetic-host",
+                   "UPLOAD_TARGET": "upload@fixture.example", "UPLOAD_PORT": "2244"}
+            script = REPO / "scripts/rsync-runner-transfer.sh"
+            for service in ("api", "web"):
+                result = subprocess.run(["bash", str(script), service, str(archive), SOURCE_SHA],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                invocation = json.loads(call.read_text())
+                self.assertEqual(invocation["args"][-1], f"upload@fixture.example:/staging/{SOURCE_SHA}/")
+                self.assertIn("StrictHostKeyChecking=yes", invocation["ssh"])
+                self.assertEqual(invocation["ssh"][invocation["ssh"].index("-p") + 1], "2244")
+                self.assertFalse(Path(invocation["key"]).exists())
+            for name, value in (("UPLOAD_TARGET", ""), ("UPLOAD_TARGET", "host;bad"),
+                                ("UPLOAD_PORT", ""), ("UPLOAD_PORT", "65536")):
+                with self.subTest(name=name, value=value):
+                    call.unlink(missing_ok=True)
+                    result = subprocess.run(["bash", str(script), "api", str(archive), SOURCE_SHA],
+                                            env={**env, name: value}, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(call.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

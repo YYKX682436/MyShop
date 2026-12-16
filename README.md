@@ -1,26 +1,31 @@
 # MyShop
 
-MyShop 是 Phase 1 的数字商品（卡密）商店。它提供商品详情、立即购买、单订单生命周期页面、后台和主题界面，同时把游客会话归属、支付回调和自动发货收敛到可审计的安全链路。
+[English](README.en.md)
+
+MyShop 是一套开源数字商品商城，支持在线购买、支付、自动发货和后台管理。项目持续维护，欢迎通过 [Issues](https://github.com/YYKX682436/MyShop/issues) 反馈问题与建议；请勿公开提交密码、密钥、客户资料或私有部署配置。
 
 本版本的实现依据与许可说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Orion Key 是主要代码基线，ACG-Faka 仅用于行为和界面设计参考；本仓库不运行 PHP，也不复制 ACG 运行时。
 
-## Phase 1 范围
+## 功能概览
 
 - 前台：商品/规格、游客或会员立即购买、支付宝/微信支付、单订单支付结果和卡密展示/导出。
 - 后台：商品、分类、卡密池、订单、用户、用户等级、站点配置、操作日志和支付渠道管理。
+- 经营：供应商对接、分站、客服售后、公告和媒体管理。
+- 客户端：Android WebView 应用，见 [Android 说明](apps/android/README.md)。
 - 定价：零售价/成本价、等级成本加价、等级特殊价、公开个性化报价，以及订单价格快照。
-- 支付：可扩展 `PaymentProvider` SPI；本阶段内置 Epay，且只开放支付宝和微信支付。
+- 支付：可扩展 `PaymentProvider` SPI；内置 Epay 兼容渠道，支持支付宝和微信支付。
 - 数据：PostgreSQL + Flyway 版本化迁移；非测试环境 `ddl-auto=validate`，不执行 `data.sql`。
 - 安全：BCrypt、使用 HttpOnly Cookie 和可撤销的数据库会话、CSRF 双提交保护、固定 Caddy 代理 IP 解析，以及游客订单的高熵浏览器会话归属。
 - 交付：支付回调提交 `PAID` 后由服务端直接触发独立 fulfillment 事务；按订单行逐池 `FOR UPDATE SKIP LOCKED` 锁定，先检查全部库存，再统一修改，任何一个池缺货都会回滚整笔发货并由 1 分钟补偿任务重试。
 
-商店统一使用人民币（CNY）计价。明确不在 Phase 1：优惠券、Kafka/RabbitMQ/Elasticsearch/Kubernetes、Redis 默认限流和微服务拆分。
+商店统一使用人民币（CNY）计价。
 
 ## 目录
 
 ```text
 apps/api/       Spring Boot API、领域服务、Flyway migration 和测试
 apps/web/       Next.js storefront/admin
+apps/android/   Android WebView 应用
 docs/           支付 SPI 和部署 runbook
 Caddyfile       Compose 反向代理配置
 docker-compose.shared-server.yml
@@ -29,13 +34,13 @@ docker-compose.prod.yml
 
 ## 发布和验证
 
-普通提交和推送不会触发发布。只有明确要求发布时，才由 Codex 对 `main` 手动启动 GitHub Actions；发布成功后再通过现有 SSH 部署并验收。正式站流程见 [共享服务器部署说明](docs/DEPLOYMENT-SHARED-SERVER.md)，独立回归测试见 [测试说明](docs/TESTING.md)。
+普通提交和推送不会触发发布。维护者按需手动运行 GitHub Actions 和部署流程；正式站流程见 [共享服务器部署说明](docs/DEPLOYMENT-SHARED-SERVER.md)，独立回归测试见 [测试说明](docs/TESTING.md)。
 
 图片上传、资源库与存储要求见 [docs/MEDIA.md](docs/MEDIA.md)。
 
 ## 管理员初始化
 
-应用不会创建默认 `admin/123456`，也不会打印管理员密码。首次启动前可在环境变量中同时设置：
+应用不会创建默认 `admin/123456`，也不会打印管理员密码。首次启动前可分别设置以下变量，初始化普通管理员或超级管理员：
 
 ```text
 BOOTSTRAP_ADMIN_USERNAME
@@ -62,7 +67,7 @@ BOOTSTRAP_SUPER_ADMIN_PASSWORD  # 6-72 位 ASCII 可见字符；仅首次初始�
 
 ## 验证命令
 
-```powershell
+```bash
 # 前端
 pnpm install --frozen-lockfile
 pnpm --filter @myshop/web exec tsc --noEmit
@@ -77,11 +82,11 @@ mvn -B verify
 mvn -B -Dtest=PostgresDeliveryIntegrationTest test
 
 # Compose 环境变量和 Caddy 固定代理地址检查（需要 Docker Compose v2）
-cd ..\..
+cd ../..
 bash scripts/check-compose.sh
 ```
 
-完整的 GitHub Actions CI 只做构建、测试和 Compose 配置 smoke check，不包含任何服务器部署步骤。
+GitHub Actions 由维护者手动触发，按变更范围运行检查并构建所需镜像；正式部署使用上述独立流程。
 
 ## 参考实现与许可证
 

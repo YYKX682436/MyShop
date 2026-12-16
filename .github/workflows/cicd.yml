@@ -255,6 +255,8 @@ jobs:
         env:
           UPLOAD_KEY: ${{ secrets.MYSHOP_UPLOAD_SSH_KEY }}
           UPLOAD_KNOWN_HOSTS: ${{ secrets.MYSHOP_UPLOAD_KNOWN_HOSTS }}
+          UPLOAD_TARGET: ${{ secrets.MYSHOP_UPLOAD_TARGET }}
+          UPLOAD_PORT: ${{ secrets.MYSHOP_UPLOAD_PORT }}
         run: bash scripts/rsync-runner-transfer.sh api "$RUNNER_TEMP/myshop-transfer-api-$GITHUB_SHA" "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: ${{ needs.scope.outputs.api_image == 'true' }}
@@ -380,6 +382,8 @@ jobs:
         env:
           UPLOAD_KEY: ${{ secrets.MYSHOP_UPLOAD_SSH_KEY }}
           UPLOAD_KNOWN_HOSTS: ${{ secrets.MYSHOP_UPLOAD_KNOWN_HOSTS }}
+          UPLOAD_TARGET: ${{ secrets.MYSHOP_UPLOAD_TARGET }}
+          UPLOAD_PORT: ${{ secrets.MYSHOP_UPLOAD_PORT }}
         run: bash scripts/rsync-runner-transfer.sh web "$RUNNER_TEMP/myshop-transfer-web-$GITHUB_SHA" "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: ${{ needs.scope.outputs.web_image == 'true' }}

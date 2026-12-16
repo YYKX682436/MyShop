@@ -52,13 +52,15 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 python3 apps/android/scripts/build-release.py
 ```
 
-沿用本机 `~/Downloads/Android App正式签名密钥/MUCHEN.jks` 及现有密码读取方式。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-8-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
+沿用应用已有的正式签名；可通过 `MYSHOP_KEYSTORE` 和 `MYSHOP_CREDENTIAL_FILE` 指定本机签名文件与密码文件。脚本读取 Gradle 版本生成唯一产物 `dist/android/aikayun-1.0.1-8-shell-release.apk`，执行 Release Lint、正式签名、签名与 16KiB ZIP 对齐校验。密码通过子进程环境传递，不入 Git，不创建密钥。P4/P5 交付报告为 `dist/android/phase3-files-acceptance.txt`，必要证据在 `dist/android/phase3-files-evidence/`。
+
+运行设备测试前，通过 `adb devices` 确认目标设备并设置 `ANDROID_SERIAL`。
 
 ```sh
 apps/android/gradlew -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease
-adb -s DEVICE_SERIAL install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
-adb -s DEVICE_SERIAL install -r apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s DEVICE_SERIAL shell am instrument -w -e class aikayun.muchen.shop.PhaseOneTest aikayun.muchen.shop.phase1test.test/android.test.InstrumentationTestRunner
+adb -s "$ANDROID_SERIAL" install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
+adb -s "$ANDROID_SERIAL" install -r apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e class aikayun.muchen.shop.PhaseOneTest aikayun.muchen.shop.phase1test.test/android.test.InstrumentationTestRunner
 node apps/web/scripts/test-app-display.mjs
 pnpm --dir apps/web test:logic
 ```
@@ -66,24 +68,24 @@ pnpm --dir apps/web test:logic
 P4/P5 的 `PhaseThreeTest` 使用独立 debug 包及 test APK 的只含合成文档的外部 Provider/分享接收端（不同 UID）。普通文件输入的字节回显仅在隔离表单临时允许 loopback HTTP，正式 WebView 继续禁止混合内容：
 
 ```sh
-adb -s DEVICE_SERIAL shell mkdir -p /sdcard/Download/phase3-files/phase3-lab /sdcard/Download/phase3-files/p3-multiple
-adb -s DEVICE_SERIAL push apps/android/app/src/debug/assets/file-samples/. /sdcard/Download/phase3-files/phase3-lab/
-adb -s DEVICE_SERIAL shell cp /sdcard/Download/phase3-files/phase3-lab/p3-test.png /sdcard/Download/phase3-files/phase3-lab/p3-test.jpg /sdcard/Download/phase3-files/p3-multiple/
+adb -s "$ANDROID_SERIAL" shell mkdir -p /sdcard/Download/phase3-files/phase3-lab /sdcard/Download/phase3-files/p3-multiple
+adb -s "$ANDROID_SERIAL" push apps/android/app/src/debug/assets/file-samples/. /sdcard/Download/phase3-files/phase3-lab/
+adb -s "$ANDROID_SERIAL" shell cp /sdcard/Download/phase3-files/phase3-lab/p3-test.png /sdcard/Download/phase3-files/phase3-lab/p3-test.jpg /sdcard/Download/phase3-files/p3-multiple/
 # 新增目录中的文件需扫描后才会出现在设备的 Downloads 提供器中。
-adb -s DEVICE_SERIAL shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/phase3-files/p3-multiple/p3-test.png
-adb -s DEVICE_SERIAL shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/phase3-files/p3-multiple/p3-test.jpg
-adb -s DEVICE_SERIAL reverse tcp:18726 tcp:18726
+adb -s "$ANDROID_SERIAL" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/phase3-files/p3-multiple/p3-test.png
+adb -s "$ANDROID_SERIAL" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/phase3-files/p3-multiple/p3-test.jpg
+adb -s "$ANDROID_SERIAL" reverse tcp:18726 tcp:18726
 python3 apps/android/scripts/files-test-server.py --receipts dist/android/phase3-files-evidence/generic-upload-receipts.jsonl
 # 另一个终端（回显服务保持运行）
-adb -s DEVICE_SERIAL shell content query --uri content://aikayun.muchen.shop.phase1test.test.chooser/selected
-adb -s DEVICE_SERIAL shell am instrument -w -e class aikayun.muchen.shop.PhaseThreeTest aikayun.muchen.shop.phase1test.test/android.test.InstrumentationTestRunner
+adb -s "$ANDROID_SERIAL" shell content query --uri content://aikayun.muchen.shop.phase1test.test.chooser/selected
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e class aikayun.muchen.shop.PhaseThreeTest aikayun.muchen.shop.phase1test.test/android.test.InstrumentationTestRunner
 ```
 
 权限提示重跑前只重置隔离包的 user-set/user-fixed 标志；其他 Android 版本的选择器文字和文件布局可能需要调整测试导航。真实文件选择、元数据/字节比对与结果注入的授权时序断言分别记录，不将后者冒充系统选择器返回的完整业务验证。结束后停止回显服务、移除 reverse、卸载两个测试包并清理手机的合成文件。
 
 debug 使用独立 `aikayun.muchen.shop.phase1test`，fixture Activity 和实际网站 viewport 测试资产仅在 debug。显式指定测试类避免旧 SDK runner 扫描全部 Compose 依赖。保留第一阶段所有授权/旧回调/失败/超时/存储断言；手工回调测试只证明状态隔离，不冒充真实网络。新增实际 WebView 采样、静止停止、可见输入错误、绑定竞争、真实点击后的模式/历史/剪贴板、POST 不重发、旋转重启和实际 PNG/SVG 读取测试。没有生产登录/外站授权/撤权条件的项目继续 NOT_VERIFIED。
 
-网页实际变更通过仓库唯一入口 `bash scripts/release-production.sh` 发布；Android 自身不需服务器部署。最终正式包用 `adb -s DEVICE_SERIAL install -r`，不卸载正式包。
+网页实际变更通过仓库唯一入口 `bash scripts/release-production.sh` 发布；Android 自身不需服务器部署。最终正式包用 `adb -s "$ANDROID_SERIAL" install -r`，不卸载正式包。
 
 DEBUG 包另有受 DUMP 权限保护的时间线导出器，以及只连接本机隔离后端、加载真实构建底栏的 DesktopTouchFixtureActivity。DEBUG A/B 仅暂停新的软件采样并保留已有图像，不改变 UA、布局或输入；正式包不包含这些入口。网页触屏拖动容差按真实 visualViewport.scale 冻结换算，起点取实际按下位置；底栏目标提交即结束 pending intent。viewport 脚本在同一 MutationObserver 检查点同步 React/Next 管理的 meta 内容，不删除其节点，不留一帧默认 device-width 导致的桌面缩放跳变。玻璃 Canvas/FBO 的 DPR 跟随实际屏幕显示比例，普通手机布局保持原分辨率。
 
