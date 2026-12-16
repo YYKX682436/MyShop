@@ -26,7 +26,7 @@ active=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["active"
 
 scripts=(
   create-offline-image-bundle.py verify-offline-image-bundle.py import-offline-image-bundle.sh
-  validate-release-manifest.py verify-transfer-record.py write-deploy-state.sh deploy-production.sh
+  validate-release-manifest.py verify-transfer-record.py write-deploy-state.sh deploy-production.sh release-history.py
   finalize-transferred-release.sh myshop-compose.sh preflight-shared-server.sh check-production-schema.sh
   create-predeploy-backup.sh cleanup-docker-retention.sh
 )
@@ -55,7 +55,9 @@ trap restore_unaccepted_files EXIT
 if [[ "$active" == "$accepted" ]]; then
   [[ -d "$stage" && -d "$candidate/scripts" && -f "$release/release.bundle" ]] || die 'candidate staging is missing'
   git --git-dir="$root/release.git" fetch "$release/release.bundle" "$sha" >/dev/null
-  git --git-dir="$root/release.git" merge-base --is-ancestor "$accepted" "$sha" || die 'candidate is not an accepted descendant'
+  python3 "$candidate/scripts/release-history.py" "$root/release.git" "$accepted" "$sha" \
+    --bridge-file "$runtime/history-rewrite-bridge.json" --manifest "$manifest" >/dev/null \
+    || die 'candidate is not an accepted descendant or a verified history rewrite'
   install -d -o root -g root -m 0700 "$inputs"
   for service in api web; do
     changed=$(python3 - "$manifest" "$state" "$service" <<'PY'

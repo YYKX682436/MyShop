@@ -870,6 +870,7 @@ recovery_scripts="$tmp_dir/recovery-scripts"
 mkdir -p "$recovery_scripts"
 cp "$deploy_script" "$recovery_scripts/deploy-production.sh"
 cp "$repo_dir/scripts/validate-release-manifest.py" "$recovery_scripts/validate-release-manifest.py"
+cp "$repo_dir/scripts/release-history.py" "$recovery_scripts/release-history.py"
 cat >"$recovery_scripts/preflight-shared-server.sh" <<'RECOVERY_PREFLIGHT'
 #!/usr/bin/env bash
 set -Eeuo pipefail

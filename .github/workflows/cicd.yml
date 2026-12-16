@@ -55,6 +55,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MYSHOP_ACCEPTED_SHA: ${{ inputs.accepted_sha }}
           MYSHOP_ACCEPTED_MANIFEST: ${{ inputs.accepted_manifest }}
+          MYSHOP_HISTORY_BRIDGE: ${{ secrets.MYSHOP_HISTORY_BRIDGE }}
         run: python3 scripts/ci-release-scope.py
 
   api:

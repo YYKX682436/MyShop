@@ -239,8 +239,9 @@ if (( shared_server_mode && state_existed )); then
     && git --git-dir="$release_repository" cat-file -e "$active_sha^{commit}" \
     || die 'candidate or accepted commit is missing from release Git history'
   [[ "$candidate_sha" != "$active_sha" ]] || die 'candidate is already the accepted release'
-  git --git-dir="$release_repository" merge-base --is-ancestor "$active_sha" "$candidate_sha" \
-    || die 'candidate does not descend from the accepted release'
+  python3 "$SCRIPT_DIR/release-history.py" "$release_repository" "$active_sha" "$candidate_sha" \
+    --bridge-file "$PROJECT_ROOT/history-rewrite-bridge.json" --manifest "$manifest" >/dev/null \
+    || die 'candidate does not descend from the accepted release or a verified history rewrite'
   for service in api web; do
     image_sha=${candidate_source_sha[$service]}
     git --git-dir="$release_repository" cat-file -e "$image_sha^{commit}" \

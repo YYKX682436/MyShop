@@ -85,6 +85,11 @@ If optional Runner direct transfer is enabled, the `production-upload` GitHub
 environment supplies `MYSHOP_UPLOAD_TARGET` (`user@host`) and
 `MYSHOP_UPLOAD_PORT` as secrets, alongside the SSH key and known-hosts secrets.
 
+If the public Git history is rewritten, a root-private history bridge and the
+matching GitHub Actions secret preserve the accepted release as the baseline.
+The first subsequent release verifies that bridge and runs the full checks and
+builds both images; later releases use the normal ancestry and scope rules.
+
 The existing production stack is independent of the friend's other sites and
 services. Do not run `scripts/bootstrap-greenfield.sh`, modify global
 Nginx/Docker or firewall settings, or run host-wide cleanup as part of a release.

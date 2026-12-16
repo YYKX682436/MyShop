@@ -178,7 +178,9 @@ if len(args)>=7 and args[1:3]==['python3','-']:
     raise SystemExit(0)
 if len(args)==3 and args[1:3]==['python3','-']:
     sys.stdin.read()
-    print(json.dumps({'state':state,'manifest':(root/'baseline.json').read_text()})); raise SystemExit(0)
+    bridge=root/'history-bridge.json'
+    print(json.dumps({'state':state,'manifest':(root/'baseline.json').read_text(),
+                      'history_bridge':json.loads(bridge.read_text()) if bridge.exists() else None})); raise SystemExit(0)
 if len(args)==4 and args[1:3]==['python3','-']:
     sys.stdin.read();(server/'staging'/args[3]).mkdir(parents=True,exist_ok=True);raise SystemExit(0)
 cmd=' '.join(args[1:])
@@ -233,6 +235,40 @@ for src in sources:
 
     def calls(self):
         return self.log.read_text() if self.log.exists() else ''
+
+    def test_history_rewrite_uses_private_mapping_and_a_complete_bundle(self):
+        tree = command('git', 'rev-parse', f'{self.base}^{{tree}}', cwd=self.repo).stdout.strip()
+        old = command('git', 'commit-tree', tree, '-m', 'old private history', cwd=self.repo)
+        self.assertEqual(old.returncode, 0, old.stderr)
+        accepted = old.stdout.strip()
+        state = json.loads(self.state_path.read_text())
+        state['active']['source_sha'] = accepted
+        self.state_path.write_text(json.dumps(state))
+        fixture = json.loads(self.fixture.read_text())
+        fixture['base'] = accepted
+        self.fixture.write_text(json.dumps(fixture))
+        manifest_dir = self.ci / f'myshop-release-manifest-{self.sha}'
+        manifest_path = manifest_dir / 'release-manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest['accepted_sha'] = accepted
+        content = (json.dumps(manifest) + '\n').encode()
+        manifest_path.write_bytes(content)
+        (manifest_dir / 'SHA256SUMS').write_text(hashlib.sha256(content).hexdigest() + '  release-manifest.json\n')
+        blocked = self.release()
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertNotIn('deploy-once', self.calls())
+        (self.root / 'history-bridge.json').write_text(json.dumps({
+            'version': 1, 'accepted_sha': accepted, 'rewritten_sha': self.base, 'rewritten_tree': tree}))
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('HISTORY_REWRITE_BRIDGE', result.stdout)
+        self.assertIn('both image builds required', result.stdout)
+        bundle = self.server / 'releases' / self.sha / 'release.bundle'
+        empty = self.root / 'empty.git'
+        self.assertEqual(command('git', 'init', '--bare', str(empty)).returncode, 0)
+        verified = command('git', '--git-dir', str(empty), 'bundle', 'verify', str(bundle))
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertEqual(self.calls().count('deploy-once'), 1)
 
     def test_ci_success_upload_failure_resumes_same_artifact(self):
         first = self.release(FAIL_COMPONENT='api')

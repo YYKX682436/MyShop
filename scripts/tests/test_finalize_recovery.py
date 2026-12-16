@@ -54,13 +54,15 @@ class FinalizerRecoveryTests(unittest.TestCase):
             script_names = ('create-offline-image-bundle.py', 'verify-offline-image-bundle.py',
                             'import-offline-image-bundle.sh', 'validate-release-manifest.py',
                             'verify-transfer-record.py', 'write-deploy-state.sh', 'deploy-production.sh',
-                            'finalize-transferred-release.sh', 'myshop-compose.sh', 'preflight-shared-server.sh',
+                            'finalize-transferred-release.sh', 'release-history.py', 'myshop-compose.sh', 'preflight-shared-server.sh',
                             'check-production-schema.sh', 'create-predeploy-backup.sh', 'cleanup-docker-retention.sh')
             for script in script_names:
                 (friend / 'scripts' / script).write_text('old helper\n')
                 (candidate / 'scripts' / script).write_text('#!/bin/bash\nexit 0\n')
             (candidate / 'scripts/verify-transfer-record.py').write_bytes(
                 (ROOT / 'scripts/verify-transfer-record.py').read_bytes())
+            (candidate / 'scripts/release-history.py').write_bytes(
+                (ROOT / 'scripts/release-history.py').read_bytes())
             (candidate / 'scripts/verify-offline-image-bundle.py').write_text('import sys\nsys.exit(0)\n')
             (candidate / 'scripts/create-offline-image-bundle.py').write_text(
                 'import json,sys\njson.dump({"images":{"api":{"archive_ref":"api-ref"},'

@@ -40,14 +40,30 @@ state=json.load(open("/opt/myshop-friend/runtime/deploy-state.json"))
 sha=state["active"]["source_sha"]
 path=Path("/srv/myshop-friend/releases")/sha/"release-manifest.json"
 manifest=path.read_text() if path.is_file() and not path.is_symlink() else ""
-print(json.dumps({"state":state,"manifest":manifest}))
+bridge_path=Path("/opt/myshop-friend/runtime/history-rewrite-bridge.json")
+bridge=None
+if bridge_path.is_symlink(): raise SystemExit("unsafe history bridge")
+if bridge_path.exists():
+    if not bridge_path.is_file(): raise SystemExit("unsafe history bridge")
+    st=bridge_path.stat()
+    if st.st_uid != 0 or st.st_mode & 0o077: raise SystemExit("unsafe history bridge permissions")
+    bridge=json.loads(bridge_path.read_text())
+print(json.dumps({"state":state,"manifest":manifest,"history_bridge":bridge}))
 PY
 )
 accepted=$(printf '%s' "$snapshot" | python3 -c 'import json,sys;print(json.load(sys.stdin)["state"]["active"]["source_sha"])')
 [[ "$accepted" =~ ^[0-9a-f]{40}$ ]] || die 'invalid production accepted SHA'
 [[ "$accepted" != "$sha" ]] || { printf 'ALREADY_ACCEPTED sha=%s\n' "$sha"; exit 0; }
-git merge-base --is-ancestor "$accepted" "$sha" || die 'production accepted SHA is not an ancestor of main'
-if ! git diff --name-only "$accepted" "$sha" | python3 -c '
+git_dir=$(git rev-parse --absolute-git-dir)
+history_bridge=$(printf '%s' "$snapshot" | python3 -c 'import json,sys;print(json.dumps(json.load(sys.stdin).get("history_bridge") or {}))')
+history_base=$(MYSHOP_HISTORY_BRIDGE="$history_bridge" python3 scripts/release-history.py "$git_dir" "$accepted" "$sha") \
+  || die 'production accepted SHA is not an ancestor of main or an approved rewritten baseline'
+history_rewritten=0
+if [[ "$history_base" != "$accepted" ]]; then
+  history_rewritten=1
+  printf 'HISTORY_REWRITE_BRIDGE accepted=%s baseline=%s\n' "$accepted" "$history_base"
+fi
+if ! git diff --name-only "$history_base" "$sha" | python3 -c '
 import importlib.util,sys
 spec=importlib.util.spec_from_file_location("scope","scripts/ci-release-scope.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -57,7 +73,6 @@ raise SystemExit(0 if m.classify(sys.stdin.read().splitlines())["runtime"] else 
   exit 0
 fi
 
-git_dir=$(git rev-parse --absolute-git-dir)
 cache="$git_dir/myshop-release/$sha"
 umask 077
 mkdir -p "$cache"
@@ -70,7 +85,10 @@ x=json.load(sys.stdin); root=Path(sys.argv[1])
 (root/"accepted-manifest.json").write_text(x["manifest"])
 ' "$cache"
 baseline=
-if baseline=$(python3 scripts/release-baseline.py "$cache/accepted-manifest.json" "$cache/accepted-state.json" 2>/dev/null); then
+if (( history_rewritten )); then
+  baseline=
+  printf 'HISTORY_REWRITE full validation and both image builds required\n'
+elif baseline=$(python3 scripts/release-baseline.py "$cache/accepted-manifest.json" "$cache/accepted-state.json" 2>/dev/null); then
   printf 'ACCEPTED_MANIFEST_REUSED sha=%s\n' "$accepted"
 else
   baseline=
@@ -115,6 +133,10 @@ if [[ ! -f "$manifest" ]]; then
 fi
 python3 scripts/validate-release-manifest.py "$manifest" ghcr.io/yykx682436 myshop >/dev/null
 python3 scripts/validate-release-ancestry.py "$manifest" "$sha"
+if (( history_rewritten )); then
+  MYSHOP_HISTORY_BRIDGE="$history_bridge" python3 scripts/release-history.py "$git_dir" "$accepted" "$sha" --manifest "$manifest" >/dev/null \
+    || die 'history rewrite release must rebuild both images from this candidate'
+fi
 python3 - "$manifest" "$cache/accepted-state.json" "$accepted" "$sha" <<'PY'
 import json,sys
 m=json.load(open(sys.argv[1])); state=json.load(open(sys.argv[2]))['active']; accepted,sha=sys.argv[3:]
@@ -156,7 +178,11 @@ PY
 "$rsync_bin" -a --no-owner --no-group "$manifest" "myshop-friend-prod:$release/release-manifest.json"
 ssh myshop-friend-prod "chown root:root '$release/release-manifest.json'; chmod 0600 '$release/release-manifest.json'"
 ssh myshop-friend-prod python3 - "$release" "$sha" "$run_id" write-manifest < scripts/release-server-proof.py
-git bundle create "$cache/release.bundle" main "^$accepted"
+if (( history_rewritten )); then
+  git bundle create "$cache/release.bundle" main
+else
+  git bundle create "$cache/release.bundle" main "^$accepted"
+fi
 "$rsync_bin" -a --no-owner --no-group "$cache/release.bundle" "myshop-friend-prod:$release/release.bundle"
 # This allowlist is the complete production runtime surface. Never send env,
 # uploads, or unrelated files. Every staged file comes from the candidate SHA.
@@ -164,7 +190,7 @@ files=(
   docker-compose.shared-server.yml Caddyfile.shared-server ops/shared-server/check-storage-health.sh
   scripts/create-offline-image-bundle.py scripts/verify-offline-image-bundle.py
   scripts/import-offline-image-bundle.sh scripts/validate-release-manifest.py
-  scripts/verify-transfer-record.py scripts/write-deploy-state.sh scripts/deploy-production.sh
+  scripts/verify-transfer-record.py scripts/write-deploy-state.sh scripts/deploy-production.sh scripts/release-history.py
   scripts/finalize-transferred-release.sh scripts/myshop-compose.sh scripts/preflight-shared-server.sh
   scripts/check-production-schema.sh scripts/create-predeploy-backup.sh scripts/cleanup-docker-retention.sh
 )

@@ -263,10 +263,26 @@ def main() -> None:
     try:
         if command("git", "rev-parse", "HEAD").strip() != sha:
             raise ValueError("checkout does not match the workflow SHA")
-        if subprocess.run(["git", "merge-base", "--is-ancestor", accepted_sha, sha],
-                          timeout=10).returncode:
-            raise SystemExit("production accepted SHA is not an ancestor of this release")
-        baseline_content = validated_accepted_manifest(os.environ.get("MYSHOP_ACCEPTED_MANIFEST", ""), accepted_sha)
+        git_dir = command("git", "rev-parse", "--absolute-git-dir").strip()
+        try:
+            resolved = subprocess.run([sys.executable, str(Path(__file__).with_name("release-history.py")),
+                                       git_dir, accepted_sha, sha], text=True, capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise SystemExit("could not verify the production release history") from exc
+        if resolved.returncode:
+            raise SystemExit("production accepted SHA is not an ancestor of this release or an approved rewritten baseline")
+        if resolved.stdout.strip() != accepted_sha:
+            baseline = "history rewrite bridge; running all checks and building both images"
+            try:
+                migration = subprocess.run(["git", "diff", "--quiet", "--no-renames", resolved.stdout.strip(), sha,
+                                            "--", "apps/api/src/main/resources/db/"], timeout=30).returncode
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise SystemExit("could not compare migrations against the rewritten baseline") from exc
+            if migration not in (0, 1):
+                raise SystemExit("could not compare migrations against the rewritten baseline")
+            scope["migration"] = migration == 1
+        else:
+            baseline_content = validated_accepted_manifest(os.environ.get("MYSHOP_ACCEPTED_MANIFEST", ""), accepted_sha)
         if baseline_content:
             baseline_sha = accepted_sha
             raw = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", baseline_sha, sha],
