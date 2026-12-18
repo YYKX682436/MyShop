@@ -71,7 +71,7 @@ public class ProductInventoryBatchService {
                     var availability=supplierAvailability.get(new PriceTarget(product.getId(),null));
                     root=availability==null ? new StockSnapshot(null,false,"UNMAPPED",null,null) : snapshot(availability);
                 } else {
-                    Long rootCount=total>0 ? total : hasUnknown ? null : 0L;
+                    Long rootCount = total == 0 && hasUnknown ? null : total;
                     root=new StockSnapshot(rootCount,false,total>0 ? "AVAILABLE" : aggregateState,null,null);
                 }
                 result.put(new PriceTarget(product.getId(),null),root);
