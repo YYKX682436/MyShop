@@ -20,8 +20,6 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class LegacyKayixinOrders {
-    // Without a shop reference, a re-signed retry cannot be distinguished from a new sale.
-    private static final long DUPLICATE_WINDOW_SECONDS = 600;
     private final MerchantOrders orders;
     private final KayixinCatalog catalog;
     private final JdbcTemplate jdbc;
@@ -67,20 +65,15 @@ public class LegacyKayixinOrders {
         String suffix = reference == null
                 ? "n" + MerchantOrders.fingerprint(List.of(goods, number, inputs))
                 : "r" + MerchantOrders.fingerprint(reference);
-        long time = Long.parseLong(timestamp);
+        // Only a merchant reference identifies the same sale across different signatures.
         var previous = jdbc.queryForList("""
-                SELECT outer_number FROM open_api_orders WHERE user_id=? AND
-                (outer_number LIKE ? OR (outer_number LIKE ? AND
-                  (? OR split_part(outer_number, ':', 2) BETWEEN ? AND ?)))
-                """, String.class, merchant, prefix + "%", "kyx2:%:" + suffix, reference != null,
-                Long.toString(time - DUPLICATE_WINDOW_SECONDS),
-                Long.toString(time + DUPLICATE_WINDOW_SECONDS));
+                SELECT outer_number FROM open_api_orders WHERE user_id=?
+                AND (outer_number LIKE ? OR outer_number LIKE ?)
+                """, String.class, merchant, prefix + "%", reference == null ? null : "kyx2:%:" + suffix);
         String key = prefix + suffix;
         for (String saved : previous) {
             if (saved.startsWith(prefix) && !saved.equals(prefix + suffix))
                 throw bad("该签名已用于其他订单");
-            if (reference == null && !saved.equals(key))
-                throw bad("未传外部单号，10 分钟内有相同订单，请先核对原订单");
             key = saved;
         }
         return key;

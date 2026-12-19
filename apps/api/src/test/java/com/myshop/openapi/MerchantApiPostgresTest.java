@@ -737,12 +737,12 @@ class MerchantApiPostgresTest {
                 insert into products(title,category_id,retail_price,cost_price,spec_enabled)
                 values ('抖音',?,20,2,true) returning id
                 """, UUID.class, category);
-        var year = catalogSpec(product, "年卡", "20", 2, true);
+        var year = catalogSpec(product, "年卡", "20", 3, true);
         jdbc.update("insert into user_secret_prices(user_id,product_id,spec_id,price) values (?,?,?,12)",
                 user, product, year.id());
         String path = "/api/client/goods/v2/goods?goodsSN=" + year.alias();
         JsonNode before = legacyResult(legacyGet(path));
-        assertEquals(2, before.path("goodsStock").asInt());
+        assertEquals(3, before.path("goodsStock").asInt());
         assertTrue(before.path("isClose").isBoolean());
         assertFalse(before.path("isClose").asBoolean());
         assertTrue(before.path("paramsTemplate").isArray());
@@ -780,7 +780,7 @@ class MerchantApiPostgresTest {
         }
         assertEquals(400, legacyPost(body.replace("shop-001", "shop-002"), time, key).path("code").asInt());
         assertEquals(400, legacyPost(body.replace("\"1\"", "\"2\""), time + 2, key).path("code").asInt());
-        assertEquals(1, legacyResult(legacyGet(path)).path("goodsStock").asInt());
+        assertEquals(2, legacyResult(legacyGet(path)).path("goodsStock").asInt());
         assertEquals(0, new BigDecimal("88").compareTo(client.account(connection).balance()));
 
         String anonymous = """
@@ -788,13 +788,16 @@ class MerchantApiPostgresTest {
                 """.formatted(year.alias());
         var last = legacyResult(legacyPost(anonymous, time + 3, key));
         assertEquals(last, legacyResult(legacyPost(anonymous, time + 3, key)));
-        assertTrue(legacyPost(anonymous, time + 295, key).path("msg").asText().contains("相同订单"));
+        var next = legacyResult(legacyPost(anonymous, time + 4, key));
+        assertNotEquals(last.get("orderSN"), next.get("orderSN"));
+        assertNotEquals(last.get("cardNumber"), next.get("cardNumber"));
+        assertEquals(next, legacyResult(legacyPost(anonymous, time + 4, key)));
         JsonNode after = legacyResult(legacyGet(path));
         assertEquals(0, after.path("goodsStock").asInt());
         assertTrue(after.path("isClose").asBoolean());
-        assertEquals(400, legacyPost(body.replace("shop-001", "shop-003"), time + 4, key).path("code").asInt());
-        assertEquals(0, new BigDecimal("76").compareTo(client.account(connection).balance()));
-        assertEquals(2, jdbc.queryForObject("select count(*) from orders where user_id=?", Integer.class, user));
+        assertEquals(400, legacyPost(body.replace("shop-001", "shop-003"), time + 5, key).path("code").asInt());
+        assertEquals(0, new BigDecimal("64").compareTo(client.account(connection).balance()));
+        assertEquals(3, jdbc.queryForObject("select count(*) from orders where user_id=?", Integer.class, user));
     }
 
     @Test
